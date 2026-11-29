@@ -210,3 +210,14 @@ inexistente o inaccesible.
 El módulo no implementa estadísticas independientes, filtros por indicadores,
 paginación, recurrencias, recordatorios ni notificaciones. Las rutas y los campos
 anteriores están disponibles para su integración con PortalWeb.
+
+## Pruebas
+
+`apps/deadlines/tests/` cubre modelo, operaciones CRUD, autenticación, privacidad
+por propietario y membresía, acceso histórico a compañías inactivas, filtros,
+indicadores de vencimiento y errores. La autenticación Supabase se simula; estas
+pruebas no hacen llamadas reales a Auth. Para ejecutarlas:
+
+```sh
+python manage.py test apps.deadlines --settings=config.test_settings --noinput
+```

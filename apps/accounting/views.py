@@ -8,9 +8,12 @@ from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from rest_framework import generics, status
 from rest_framework.exceptions import PermissionDenied, ValidationError as APIValidationError
+from rest_framework.parsers import MultiPartParser, FormParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from apps.accounting.excel.importer import read_lines
+from apps.accounting.excel.template import create_template
 from apps.accounting.enums import EntryStatus
 from apps.accounting.models import Account, JournalEntry, JournalLine
 from apps.accounting.services import (
@@ -616,3 +619,30 @@ class TrialBalanceCSVView(TrialBalanceView):
                 for row in report
             ),
         )
+
+
+class JournalEntryTemplateView(CompanyAccessMixin, generics.GenericAPIView):
+    """Descarga una plantilla y el plan activo de la compañía. @version 1.0"""
+
+    def get(self, request, *args, **kwargs):
+        """Genera el archivo en memoria con códigos expresados como texto. @version 1.0"""
+        workbook = create_template(self.get_company())
+        response = HttpResponse(content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        response["Content-Disposition"] = 'attachment; filename="plantilla_asiento_contable.xlsx"'
+        workbook.save(response)
+        return response
+
+
+class JournalEntryImportView(CompanyAccessMixin, generics.GenericAPIView):
+    """Importa movimientos de Excel como un borrador manual. @version 1.0"""
+
+    parser_classes = (MultiPartParser, FormParser)
+
+    def post(self, request, *args, **kwargs):
+        """Valida el archivo y reutiliza el alta manual transaccional. @version 1.0"""
+        company = self.get_company()
+        lines = read_lines(request.FILES.get("file"), company)
+        serializer = JournalEntryCreateSerializer(data={"accounting_date": request.data.get("accounting_date"), "description": request.data.get("description"), "lines": lines})
+        serializer.is_valid(raise_exception=True)
+        entry = serializer.save(company=company, created_by=request.user)
+        return Response(JournalEntryDetailSerializer(entry).data, status=status.HTTP_201_CREATED)

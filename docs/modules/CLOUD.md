@@ -3,8 +3,9 @@
 ## Finalidad
 
 `cloud/files` gestiona archivos asociados a una Company. La metadata se persiste
-en Django y el contenido físico se guarda en el bucket privado `documents` de
-Supabase Storage.
+en Django y el contenido físico se guarda en el bucket `documents` de Supabase
+Storage. El backend genera URL firmadas, pero la privacidad y las políticas
+efectivas del bucket deben verificarse en la configuración externa.
 
 ## Modelo actual
 
@@ -31,12 +32,27 @@ visible puede cambiar sin modificar esa clave.
 persistir su metadata. La clave interna sigue la forma
 `<company_uuid>/<document_uuid>` y no se expone públicamente.
 
+El backend usa un cliente de servidor creado con `SUPABASE_URL` y
+`SUPABASE_SECRET_KEY`. La carga valida el tamaño y el MIME declarado, pero no
+inspecciona el contenido real para confirmar ese MIME. La URL firmada de
+descarga dura 60 segundos. La configuración remota de privacidad y políticas
+del bucket debe verificarse en Supabase; no se puede deducir del repositorio.
+
+`DOCUMENT_COMPANY_LIMIT_MB` se presenta como cuota en el endpoint de uso, pero
+la carga no bloquea archivos cuando se supera esa cuota. El ajuste
+`DOCUMENT_STORAGE_SAFE_LIMIT_MB` existe en settings y `.env.example`, pero no
+lo consume la lógica actual. Estos valores describen NexusBack, no límites del
+plan de Storage contratado. Billing también guarda aquí las representaciones
+PDF; véase [Billing Representation](BILLING_REPRESENTATION.md) y la
+[integración Supabase](../API_SUPABASE.md).
+
 ## Endpoints actuales
 
 Todas las operaciones requieren autenticación Bearer. Para acceder a una
 Company, el usuario debe tener una membresía `CompanyMember`; los roles `owner`
 y `member` tienen las mismas operaciones disponibles en Cloud. Los accesos sin
-membresía responden `403 Forbidden`.
+membresía se ocultan como `404 Not Found` (`NEX-DOC-002`); las escrituras sobre
+una Company inactiva responden `403 Forbidden`.
 
 ### Listado
 
@@ -108,14 +124,29 @@ calculan; se devuelve el valor guardado en el libro, o `null` si no tiene uno.
 
 ## Errores
 
-`NEX-DOC-001` identifica datos de entrada inválidos, `NEX-DOC-002` un documento
-no encontrado o no disponible para la Company indicada y `NEX-DOC-003` un fallo
-de Storage. El catálogo completo está en [docs/ERROR_CODES.md](../ERROR_CODES.md).
-La ausencia de autenticación responde `401`; la falta de membresía o los intentos
-de escritura sobre una Company inactiva responden `403`.
+`NEX-DOC-001` identifica datos de entrada inválidos (`400`), `NEX-DOC-002` un
+documento no encontrado o no disponible para la Company indicada (`404`),
+`NEX-DOC-003` una falla de Storage al subir (`502`), `NEX-DOC-004` una falla al
+generar la URL firmada (`502`), `NEX-DOC-005` una falla al leer el objeto
+(`502`), `NEX-DOC-006` un XLSX inválido (`400`) y `NEX-DOC-007` una hoja
+inexistente (`404`). El catálogo completo está en
+[Códigos de error](../ERROR_CODES.md). La ausencia de autenticación responde
+`401`; la falta de membresía responde `404` con `NEX-DOC-002`; las escrituras
+sobre una Company inactiva responden `403`.
 
 ## Pendiente / fuera de alcance actual
 
 - Cuota por Company.
 - Eliminación de documentos y de sus archivos físicos.
 - Consistencia entre DB y Storage si falla la persistencia posterior al upload.
+
+## Pruebas
+
+`apps/cloud/files/tests/` y `apps/cloud/excel/tests/` cubren validación de
+archivos, metadata, cuota informada, permisos, URL firmada y lectura XLSX. Las
+llamadas a Supabase Storage se simulan; no se validan el bucket ni sus políticas
+externas. Para ejecutarlas:
+
+```sh
+python manage.py test apps.cloud.files apps.cloud.excel --settings=config.test_settings --noinput
+```

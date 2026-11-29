@@ -48,9 +48,9 @@ class CreditNoteInvoiceCreateSerializer(serializers.Serializer):
     def validate_invoices(self, invoices):
         """
         Exige facturas emitidas, del tipo homólogo al de la Nota de Crédito,
-        no repetidas ni ya asociadas, y con el mismo receptor entre sí y con
-        las ya asociadas.
-        @version 1.0
+        no repetidas ni ya asociadas, y con el mismo receptor, moneda y
+        cotización entre sí y con las ya asociadas.
+        @version 1.2
         @author Uziel
         """
         credit_note = self.context["credit_note"]
@@ -81,4 +81,6 @@ class CreditNoteInvoiceCreateSerializer(serializers.Serializer):
             raise serializers.ValidationError(
                 "Todas las facturas deben tener el mismo receptor."
             )
+        if len({(invoice.currency, invoice.exchange_rate) for invoice in (*associated, *invoices)}) > 1:
+            raise serializers.ValidationError("Todas las facturas deben tener la misma moneda y cotización.")
         return invoices

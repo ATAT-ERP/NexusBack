@@ -1,4 +1,5 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from rest_framework import generics, serializers
@@ -57,11 +58,17 @@ class CompanyScopedInvoiceView(CompanyScopedBillingView):
         self.save_in_company(serializer)
 
     def perform_update(self, serializer):
-        if serializer.instance.status != InvoiceStatus.DRAFT:
-            raise serializers.ValidationError(
-                {"status": "Un comprobante emitido no puede modificarse."}
-            )
-        self.save_in_company(serializer)
+        """Bloquea el comprobante para evitar cambios concurrentes con la emisión. @version 1.1"""
+        with transaction.atomic():
+            invoice = Invoice.objects.select_for_update().get(pk=serializer.instance.pk)
+            if invoice.status != InvoiceStatus.DRAFT:
+                raise serializers.ValidationError(
+                    {"status": "Un comprobante emitido no puede modificarse."}
+                )
+            locked_serializer = self.get_serializer(invoice, data=self.request.data, partial=serializer.partial)
+            locked_serializer.is_valid(raise_exception=True)
+            self.save_in_company(locked_serializer)
+            serializer.instance = locked_serializer.instance
 
 
 class InvoiceListCreateView(CompanyScopedInvoiceView, generics.ListCreateAPIView):

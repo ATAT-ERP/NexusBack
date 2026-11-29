@@ -211,11 +211,35 @@ verdad del catálogo es [docs/ERROR_CODES.md](../ERROR_CODES.md).
 - El registro email/password mediante Supabase Auth está implementado.
 - El login email/password mediante Supabase Auth está implementado.
 - El cambio autogestionado de contraseña mediante Supabase Auth está implementado.
-- La confirmación de email está desactivada en la configuración actual del proyecto.
-- Refresh todavía no está implementado.
-- Google Auth todavía no está implementado.
+- La confirmación de email depende de la configuración externa de Supabase y
+  no puede verificarse en el repositorio.
+- NexusBack no expone un endpoint de refresh; el cliente puede renovar la sesión
+  mediante el SDK de Supabase usando el refresh token.
+- El Bearer de una sesión OAuth de Supabase utiliza el mismo circuito. La
+  habilitación externa de Google y la integración real de los clientes están
+  pendientes de verificación.
 
 Si Supabase Auth crea la cuenta pero falla la creación de `public.users`, el
 backend responde el error de perfil local. No se revierte la cuenta remota:
 la operación `sign_up` usa una clave publishable o anon y no puede eliminarla
 de forma segura sin añadir privilegios administrativos.
+
+
+## Google OAuth
+
+NexusBack es compatible con access tokens de Supabase Auth obtenidos mediante
+OAuth y aplica el mismo flujo de validación y permisos locales que para email y
+contraseña. El proveedor Google, las redirecciones y la integración de PortalWeb
+y Android no se pueden verificar desde este repositorio y permanecen pendientes
+de confirmación externa. La guía de configuración, flujo PKCE, ejemplos,
+validación de JWT y pruebas está en [API_SUPABASE.md](../API_SUPABASE.md).
+
+## Pruebas
+
+Las pruebas de `apps/users/tests/` simulan Auth y verifican perfiles,
+autorización y firmas/claims de JWT con claves de prueba; no prueban el OAuth
+real ni la configuración externa. Para ejecutarlas:
+
+```sh
+python manage.py test apps.users --settings=config.test_settings --noinput
+```

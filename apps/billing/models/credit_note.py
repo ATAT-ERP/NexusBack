@@ -1,5 +1,6 @@
 from django.db import models
 
+from apps.billing.enums.currency import Currency, ExchangeRateSource
 from apps.billing.enums.invoice import CreditNoteType, DocumentType, InvoiceStatus
 from apps.billing.enums.tax import VATCondition
 
@@ -9,7 +10,7 @@ class CreditNote(models.Model):
     Nota de Crédito emitida desde un punto de venta que acredita total o
     parcialmente una o más facturas. El número, la fecha de emisión y los
     snapshots del emisor y del receptor permanecen vacíos hasta la emisión.
-    @version 1.1
+    @version 1.2
     @author Uziel
     """
 
@@ -29,6 +30,10 @@ class CreditNote(models.Model):
     )
     number = models.PositiveIntegerField(blank=True, null=True)
     issue_date = models.DateField(blank=True, null=True)
+    currency = models.CharField(max_length=3, choices=Currency.choices, default=Currency.ARS)
+    exchange_rate = models.DecimalField(max_digits=24, decimal_places=12, default=1)
+    exchange_rate_date = models.DateField(blank=True, null=True)
+    exchange_rate_source = models.CharField(max_length=11, choices=ExchangeRateSource.choices, default=ExchangeRateSource.INTERNAL)
     invoices = models.ManyToManyField(
         "billing.Invoice",
         through="billing.CreditNoteInvoice",

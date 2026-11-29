@@ -9,7 +9,7 @@ class CreditNoteSerializer(serializers.ModelSerializer):
     Valida y expone una Nota de Crédito. Sólo el punto de venta y el tipo son
     escribibles: las facturas se asocian por su propio endpoint y el resto lo
     completa el backend.
-    @version 1.0
+    @version 1.1
     @author Uziel
     """
 
@@ -24,6 +24,10 @@ class CreditNoteSerializer(serializers.ModelSerializer):
             "status",
             "number",
             "issue_date",
+            "currency",
+            "exchange_rate",
+            "exchange_rate_date",
+            "exchange_rate_source",
             "credit_note_invoices",
             "receiver_name",
             "receiver_vat_condition",

@@ -73,20 +73,24 @@ explícitas se reservan para operaciones especiales.
 
 ## Datos, migraciones y autenticación
 
-PostgreSQL alojado en Supabase es la base de datos del proyecto. Cada módulo es
-responsable de sus propias migraciones Django y las versiona junto con la app.
+PostgreSQL alojado en Supabase es la base de datos del proyecto, accedida por
+Django mediante `psycopg`. Cada módulo es responsable de sus propias
+migraciones Django y las versiona junto con la app.
 
 Supabase Auth se utiliza para las operaciones de autenticación implementadas
 por los módulos que lo requieren, incluidos el registro y el inicio de sesión.
 El módulo `users` valida los JWT/Bearer emitidos por Supabase para sus endpoints
-protegidos; NexusBack no almacena contraseñas. Los detalles de `users` se
-documentan en `docs/modules/USERS.md`.
+protegidos; NexusBack no almacena contraseñas. Supabase Storage conserva
+documentos de Cloud y PDFs generados por Billing. Frankfurter v2 se consulta
+para cotizaciones referenciales; la emisión no depende del proveedor. Los
+detalles están en [Supabase](API_SUPABASE.md),
+[Frankfurter](API_FRANKFURTER.md) y los documentos de cada módulo.
 
 ## Documentación por módulo
 
 Los detalles de implementación y estado de cada dominio se documentan en
-`docs/modules/`. La documentación actual del perfil local de usuarios está en
-[docs/modules/USERS.md](modules/USERS.md).
+`docs/modules/` y [deadlines](DEADLINES.md). La fuente de verdad de sus
+contratos son las rutas, serializers, modelos, servicios y permisos existentes.
 
 ## Principios de evolución
 

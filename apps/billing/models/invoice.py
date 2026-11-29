@@ -1,5 +1,6 @@
 from django.db import models
 
+from apps.billing.enums.currency import Currency, ExchangeRateSource
 from apps.billing.enums.invoice import (
     DocumentType,
     InvoiceConcept,
@@ -13,7 +14,7 @@ class Invoice(models.Model):
     """
     Comprobante emitido desde un punto de venta. El número, la fecha de
     emisión y el snapshot del emisor permanecen vacíos hasta la emisión.
-    @version 1.1
+    @version 1.2
     @author Uziel
     """
 
@@ -34,6 +35,11 @@ class Invoice(models.Model):
     service_date_from = models.DateField(blank=True, null=True)
     service_date_to = models.DateField(blank=True, null=True)
     due_date = models.DateField(blank=True, null=True)
+
+    currency = models.CharField(max_length=3, choices=Currency.choices, default=Currency.ARS)
+    exchange_rate = models.DecimalField(max_digits=24, decimal_places=12, default=1)
+    exchange_rate_date = models.DateField(blank=True, null=True)
+    exchange_rate_source = models.CharField(max_length=11, choices=ExchangeRateSource.choices, default=ExchangeRateSource.INTERNAL)
 
     receiver_name = models.CharField(max_length=255)
     receiver_vat_condition = models.PositiveSmallIntegerField(

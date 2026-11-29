@@ -89,6 +89,9 @@ reversión: ni `save()` ni el ORM permiten cambiar el estado.
 
 ```text
 apps/accounting/
+├── excel/
+│   ├── importer.py
+│   └── template.py
 ├── enums/
 │   ├── account_type.py
 │   ├── currency.py
@@ -106,10 +109,12 @@ apps/accounting/
 │   └── journal_entry.py
 ├── tests/
 │   ├── test_accounts.py
+│   ├── test_excel.py
 │   ├── test_journal_entries.py
 │   ├── test_journal_entry_publication.py
 │   ├── test_journal_entry_reversal.py
 │   ├── test_manual_journal_entries.py
+│   ├── test_report_exports.py
 │   └── test_reports.py
 ├── apps.py
 ├── urls.py
@@ -194,6 +199,8 @@ por el modelo. Responde `201` con el mismo contrato del detalle (cabecera y
 `accounting_date`, `description` y `lines` son obligatorios; cada movimiento
 exige `account` (ID entero) y `description` no vacía según el modelo.
 `currency` es opcional y usa `ARS`; actualmente no se admiten otras monedas.
+
+Las facturas de Billing en moneda extranjera se contabilizan en ARS con la cotización histórica del comprobante. Billing convierte el total y el IVA a centavos con `ROUND_HALF_UP` y determina ingresos por diferencia; el asiento y los reportes de Accounting no almacenan ni consultan moneda extranjera. Si la conversión no es representable, la emisión se revierte. Las notas de crédito no generan asientos automáticos.
 Omitir `debit` o `credit` usa el cero del modelo. Los campos internos enviados
 por el cliente (`company`, `number`, `status`, `source_type`, `source_id`,
 `created_by`, `reversal_of`, etc.) se ignoran y no controlan el alta.
@@ -407,3 +414,37 @@ funcionales.
 - Conciliación bancaria y reportes fiscales.
 - Exportación a Excel/PDF e integración con Cloud.
 - Paginación de los listados.
+
+## Importación de asientos desde Excel
+
+Los miembros autenticados de la compañía pueden descargar `GET /api/accounting/companies/{company_id}/journal-entries/template/` e importar con `POST /api/accounting/companies/{company_id}/journal-entries/import/`. Ambos requieren bearer token y pertenencia a la compañía.
+
+La plantilla contiene `Movimientos` con las columnas exactas `Código de cuenta`, `Descripción`, `Debe`, `Haber`, y `Plan de cuentas`, informativa, con las cuentas activas al descargar. Los códigos deben ingresarse como texto; los importes son ARS con hasta dos decimales. Cada línea requiere descripción y un único importe positivo; una celda de importe vacía equivale a cero. Se ignoran filas vacías. No se aceptan fórmulas, macros ni columnas adicionales. Máximos: 5 MB de archivo, 30 MB descomprimidos y 5000 filas de movimientos.
+
+```bash
+curl -X POST "$BASE/api/accounting/companies/$COMPANY/journal-entries/import/" \
+  -H "Authorization: Bearer $TOKEN" \
+  -F "accounting_date=2026-11-02" -F "description=Aporte inicial" \
+  -F "file=@asiento.xlsx"
+```
+
+La respuesta `201` contiene el mismo detalle que el alta manual: `id`, `number`, `accounting_date`, `description`, `status` (`DRAFT`), `source_type` (`MANUAL`), `currency` (`ARS`) y `lines`, además de los demás campos del detalle. Los errores generales devuelven `400` con `file`; los errores por movimiento usan `{"rows": [{"row": 4, "fields": {"account": ["El código de cuenta no existe en la compañía."]}}]}`. Los errores de cabecera utilizan los campos del alta manual. No se guarda parcialmente una importación inválida.
+
+El borrador puede consultarse en `GET /api/accounting/companies/{company_id}/journal-entries/drafts/{id}/` y publicarse con `POST /api/accounting/companies/{company_id}/journal-entries/{id}/publish/`. La publicación aplica las reglas habituales de balance; hasta entonces el borrador no integra los reportes históricos.
+
+Billing crea automáticamente asientos publicados en ARS al emitir facturas
+positivas, usando las cuentas configuradas en el perfil fiscal y la cotización
+histórica persistida. Los detalles, redondeos, límites y ausencia de asientos
+automáticos para notas de crédito están en [BILLING.md](BILLING.md) y
+[API_FRANKFURTER.md](../API_FRANKFURTER.md). Accounting no consulta Frankfurter
+ni registra monedas distintas de ARS.
+
+## Pruebas
+
+`apps/accounting/tests/` cubre cuentas, asientos manuales, borradores,
+publicación, reversión, importación Excel, reportes y exportaciones CSV,
+incluidos permisos y aislamiento por Company. Para ejecutar el módulo:
+
+```sh
+python manage.py test apps.accounting --settings=config.test_settings --noinput
+```

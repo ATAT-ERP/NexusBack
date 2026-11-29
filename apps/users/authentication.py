@@ -1,3 +1,5 @@
+import uuid
+
 import httpx
 
 from django.conf import settings
@@ -24,7 +26,7 @@ class SupabaseBearerAuthentication(BaseAuthentication):
         """
         Valida un Bearer presente y devuelve el perfil local activo del usuario.
 
-        @version 1.2
+        @version 1.4
         @param request: Solicitud HTTP autenticada mediante Bearer.
         @author Agustin
         """
@@ -35,8 +37,20 @@ class SupabaseBearerAuthentication(BaseAuthentication):
         try:
             response = supabase.auth.get_user(token)
             auth_user = response.user if response else None
-            if not auth_user:
-                raise ValueError("Supabase Auth did not return a user.")
+            result = supabase.auth.get_claims(token)
+            claims = result["claims"]
+            if (
+                not auth_user
+                or auth_user.aud != "authenticated"
+                or auth_user.role != "authenticated"
+                or auth_user.is_anonymous
+                or claims.get("iss") != f"{settings.SUPABASE_URL.rstrip('/')}/auth/v1"
+                or claims.get("aud") != "authenticated"
+                or claims.get("role") != "authenticated"
+                or claims.get("is_anonymous") is not False
+                or uuid.UUID(str(claims.get("sub"))) != uuid.UUID(str(auth_user.id))
+            ):
+                raise ValueError("Supabase Auth did not return an admitted user.")
         except Exception as error:
             raise self._authentication_error() from error
 
