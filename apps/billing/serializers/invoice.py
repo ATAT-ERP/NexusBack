@@ -1,5 +1,8 @@
+from decimal import Decimal
+
 from rest_framework import serializers
 
+from apps.billing.enums.currency import Currency, ExchangeRateSource
 from apps.billing.models import Invoice, PointOfSale
 from apps.billing.serializers.invoice_item import InvoiceItemSerializer
 from apps.billing.serializers.invoice_tax import InvoiceTaxSerializer
@@ -44,6 +47,10 @@ class InvoiceSerializer(serializers.ModelSerializer):
             "service_date_from",
             "service_date_to",
             "due_date",
+            "currency",
+            "exchange_rate",
+            "exchange_rate_date",
+            "exchange_rate_source",
             "receiver_name",
             "receiver_vat_condition",
             "receiver_document_type",
@@ -97,3 +104,26 @@ class InvoiceSerializer(serializers.ModelSerializer):
             fiscal_profile=self.context["fiscal_profile"]
         )
         return fields
+
+    def validate(self, attrs):
+        """Exige cotización completa y coherente al cambiar de moneda. @version 1.0"""
+        instance = self.instance
+        currency = attrs.get("currency", instance.currency if instance else Currency.ARS)
+        changed = currency != (instance.currency if instance else Currency.ARS)
+        fields = ("exchange_rate", "exchange_rate_date", "exchange_rate_source")
+        if changed and currency != Currency.ARS and any(field not in attrs for field in fields):
+            raise serializers.ValidationError({"exchange_rate": "Indique cotización, fecha y origen para la nueva moneda."})
+        if changed and currency == Currency.ARS:
+            for field, value in (("exchange_rate", Decimal("1")), ("exchange_rate_date", None), ("exchange_rate_source", ExchangeRateSource.INTERNAL)):
+                attrs.setdefault(field, value)
+        rate = attrs.get("exchange_rate", instance.exchange_rate if instance else Decimal("1"))
+        rate_date = attrs.get("exchange_rate_date", instance.exchange_rate_date if instance else None)
+        source = attrs.get("exchange_rate_source", instance.exchange_rate_source if instance else ExchangeRateSource.INTERNAL)
+        if rate is None or not rate.is_finite() or rate <= 0:
+            raise serializers.ValidationError({"exchange_rate": "La cotización debe ser positiva y finita."})
+        if currency == Currency.ARS:
+            if rate != 1 or source != ExchangeRateSource.INTERNAL or rate_date is not None:
+                raise serializers.ValidationError({"exchange_rate": "ARS requiere cotización 1, origen INTERNAL y fecha vacía."})
+        elif rate_date is None or source not in (ExchangeRateSource.MANUAL, ExchangeRateSource.FRANKFURTER):
+            raise serializers.ValidationError({"exchange_rate": "Indique fecha y origen MANUAL o FRANKFURTER."})
+        return attrs

@@ -1,4 +1,4 @@
-from decimal import Decimal
+from decimal import Decimal, localcontext
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -6,6 +6,7 @@ from django.db.models import Sum
 from django.utils import timezone
 
 from apps.accounting.services.journal_entry import create_invoice_journal_entry
+from apps.billing.enums.currency import Currency, ExchangeRateSource
 from apps.billing.enums.invoice import (
     INVOICE_TYPE_BY_CREDIT_NOTE_TYPE,
     DocumentType,
@@ -16,6 +17,7 @@ from apps.billing.services import rules
 from apps.billing.services.calculations import (
     calculate_invoice_totals,
     calculate_vat_tax_details,
+    round_amount,
 )
 from apps.billing.services.numbering import next_invoice_number
 from apps.company.models import is_valid_tax_id
@@ -40,6 +42,10 @@ UPDATED_FIELDS = (
 
 CREDIT_NOTE_UPDATED_FIELDS = (
     *UPDATED_FIELDS,
+    "currency",
+    "exchange_rate",
+    "exchange_rate_date",
+    "exchange_rate_source",
     "receiver_name",
     "receiver_vat_condition",
     "receiver_document_type",
@@ -58,7 +64,7 @@ def issue_invoice(invoice):
     paso falla se revierte todo, incluido el incremento del correlativo.
     La fila de la factura se bloquea para que dos emisiones simultáneas de
     la misma factura no convivan.
-    @version 1.2
+    @version 1.3
     @author Thiago
     """
     with transaction.atomic():
@@ -91,15 +97,25 @@ def issue_invoice(invoice):
         )
 
         if invoice.total > 0:
+            with localcontext() as context:
+                context.prec = 50
+                total = round_amount(invoice.total * invoice.exchange_rate)
+                vat = round_amount(invoice.vat_amount * invoice.exchange_rate)
+                net = total - vat
+            original_net = invoice.net_taxed + invoice.net_untaxed + invoice.net_exempt
+            if (total <= 0 or total >= Decimal("10000000000000000") or net < 0
+                    or (original_net > 0 and net <= 0)
+                    or (invoice.vat_amount > 0 and vat <= 0)):
+                raise ValidationError({"exchange_rate": "Los importes convertidos no pueden representarse en Accounting."})
             create_invoice_journal_entry(
                 company=company,
                 fiscal_profile=fiscal_profile,
                 invoice_id=invoice.pk,
                 accounting_date=invoice.issue_date,
                 description=f"{invoice.get_invoice_type_display()} {invoice.formatted_number}",
-                total=invoice.total,
-                net=invoice.net_taxed + invoice.net_untaxed + invoice.net_exempt,
-                vat=invoice.vat_amount,
+                total=total,
+                net=net,
+                vat=vat,
             )
 
         return invoice
@@ -115,7 +131,7 @@ def issue_credit_note(credit_note):
     receptor, guarda el total de cada asociación y pasa a CANCELLED las
     facturas que quedan totalmente acreditadas. Si cualquier paso falla se
     revierte todo, incluido el incremento del correlativo.
-    @version 1.0
+    @version 1.1
     @author Uziel
     """
     with transaction.atomic():
@@ -161,6 +177,8 @@ def issue_credit_note(credit_note):
             )
 
         first_invoice = invoices[associations[0].invoice_id]
+        for field in ("currency", "exchange_rate", "exchange_rate_date", "exchange_rate_source"):
+            setattr(credit_note, field, getattr(first_invoice, field))
         credit_note.number = next_invoice_number(
             point_of_sale, credit_note.credit_note_type
         )
@@ -219,10 +237,20 @@ def _format_address(company):
 
 
 def _validate_invoice(invoice, fiscal_profile, company, items, issue_date):
+    """Valida los datos del comprobante antes de emitirlo. @version 1.1"""
     if invoice.status != InvoiceStatus.DRAFT:
         raise ValidationError({"status": "Sólo se puede emitir un comprobante en borrador."})
     if not invoice.point_of_sale.is_active:
         raise ValidationError({"point_of_sale": "El punto de venta no está activo."})
+
+    rate = invoice.exchange_rate
+    if invoice.currency not in Currency.values or rate is None or not rate.is_finite() or rate <= 0:
+        raise ValidationError({"exchange_rate": "La moneda o cotización no es válida."})
+    if invoice.currency == Currency.ARS:
+        if rate != 1 or invoice.exchange_rate_source != ExchangeRateSource.INTERNAL or invoice.exchange_rate_date is not None:
+            raise ValidationError({"exchange_rate": "ARS requiere cotización 1 y origen interno."})
+    elif invoice.exchange_rate_date is None or invoice.exchange_rate_source not in (ExchangeRateSource.MANUAL, ExchangeRateSource.FRANKFURTER):
+        raise ValidationError({"exchange_rate": "La moneda extranjera requiere fecha y origen de cotización."})
 
     _validate_issuer_data(company)
 
@@ -252,7 +280,7 @@ def _validate_credit_note(credit_note, company, invoices, associations):
     Valida que la Nota de Crédito pueda emitirse: borrador, punto de venta
     activo, emisor completo, facturas asociadas emitidas e ítems válidos para
     el tipo de factura homólogo.
-    @version 1.0
+    @version 1.1
     @author Uziel
     """
     if credit_note.status != InvoiceStatus.DRAFT:
@@ -272,6 +300,8 @@ def _validate_credit_note(credit_note, company, invoices, associations):
         raise ValidationError(
             {"invoices": "Todas las facturas asociadas deben estar emitidas."}
         )
+    if len({(invoice.currency, invoice.exchange_rate) for invoice in invoices.values()}) > 1:
+        raise ValidationError({"invoices": "Las facturas deben tener la misma moneda y cotización."})
 
     invoice_type = INVOICE_TYPE_BY_CREDIT_NOTE_TYPE[credit_note.credit_note_type]
     for association in associations:

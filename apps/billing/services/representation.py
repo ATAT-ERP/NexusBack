@@ -70,7 +70,7 @@ def render_pdf(document):
     """
     Representa snapshots, ítems y totales históricos en un PDF paginado.
     No consulta datos actuales del emisor ni recalcula importes del comprobante.
-    @version 1.0
+    @version 1.1
     @author Agustin
     """
     is_credit_note = isinstance(document, CreditNote)
@@ -96,6 +96,11 @@ def render_pdf(document):
         ))
 
     text("Fecha de emisión", document.issue_date)
+    text("Moneda", document.currency)
+    if document.currency != "ARS":
+        text("Cotización ARS por unidad", document.exchange_rate)
+        text("Fecha de cotización", document.exchange_rate_date)
+        text("Origen de cotización", document.exchange_rate_source)
     story.append(Paragraph("Emisor", styles["Heading2"]))
     text("Razón social", document.issuer_legal_name)
     text("CUIT", document.issuer_tax_id)

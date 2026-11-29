@@ -198,6 +198,8 @@ por el modelo. Responde `201` con el mismo contrato del detalle (cabecera y
 `accounting_date`, `description` y `lines` son obligatorios; cada movimiento
 exige `account` (ID entero) y `description` no vacía según el modelo.
 `currency` es opcional y usa `ARS`; actualmente no se admiten otras monedas.
+
+Las facturas de Billing en moneda extranjera se contabilizan en ARS con la cotización histórica del comprobante. Billing convierte el total y el IVA a centavos con `ROUND_HALF_UP` y determina ingresos por diferencia; el asiento y los reportes de Accounting no almacenan ni consultan moneda extranjera. Si la conversión no es representable, la emisión se revierte. Las notas de crédito no generan asientos automáticos.
 Omitir `debit` o `credit` usa el cero del modelo. Los campos internos enviados
 por el cliente (`company`, `number`, `status`, `source_type`, `source_id`,
 `created_by`, `reversal_of`, etc.) se ignoran y no controlan el alta.

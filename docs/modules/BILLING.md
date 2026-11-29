@@ -433,4 +433,25 @@ const exchangeRate = await response.json();
 // exchangeRate.rate es texto decimal; preservar su precisión al utilizarlo.
 ```
 
-Cuando Billing admita moneda extranjera, deberá guardar en el comprobante la cotización utilizada para preservar su valor histórico. No se deben recalcular operaciones históricas con cotizaciones actuales.
+## Comprobantes en moneda extranjera
+
+Las facturas y notas de crédito incluyen `currency`, `exchange_rate`, `exchange_rate_date` y `exchange_rate_source`. Los clientes anteriores pueden omitirlos: se usa `ARS`, cotización `1`, fecha `null` y origen `INTERNAL`. La migración asigna esos valores a los comprobantes existentes sin alterar sus importes ni generar asientos.
+
+Para crear o editar un borrador en `USD`, `EUR` o `BRL`, enviar los cuatro campos junto con los demás datos de la factura, por ejemplo:
+
+```json
+{
+  "currency": "USD",
+  "exchange_rate": "1500.123456789012",
+  "exchange_rate_date": "2026-11-27",
+  "exchange_rate_source": "MANUAL"
+}
+```
+
+La cotización es ARS por unidad de moneda extranjera, positiva, con hasta 12 dígitos enteros y 12 decimales. Debe informarse con fecha y origen `MANUAL` o `FRANKFURTER` al seleccionar una moneda extranjera, incluso en borradores. Puede obtenerse del endpoint anterior y enviarse con su fecha y fuente, o ingresarse manualmente. Si el valor recibido excede la precisión admitida debe ajustarse explícitamente antes de enviarlo. Cambiar de moneda extranjera exige enviar una nueva cotización completa; cambiar a ARS restablece automáticamente los valores internos. Los precios de los ítems no se convierten. Para ARS no se aceptan otros valores de cotización, fuente o fecha.
+
+Los ítems, descuentos, impuestos y totales se guardan en la moneda original, con el redondeo habitual de Billing a dos decimales. Una vez emitida, la factura y su cotización quedan congeladas. No se consulta Frankfurter durante la creación, edición ni emisión. Los listados y detalles devuelven los campos nuevos; no existe una exportación o agregado de importes de Billing que mezcle monedas. El PDF identifica la moneda y, para monedas extranjeras, muestra la cotización histórica, fecha y origen. Los PDF previamente almacenados no se regeneran.
+
+Para contabilizar una factura positiva, Billing convierte el total y el IVA a ARS usando la cotización guardada y redondea cada uno a centavos con `ROUND_HALF_UP`; ingresos es la diferencia entre total e IVA. Si un componente positivo se redondea a cero, si la diferencia es incompatible o si el importe supera la capacidad de Accounting, la emisión se rechaza y revierte. Las facturas con total cero no generan asiento. Los informes contables siguen mostrando exclusivamente ARS y no consultan cotizaciones actuales.
+
+Una nota de crédito hereda moneda, cotización, fecha y origen de su primera factura asociada. Sólo admite facturas de la misma moneda y cotización numérica; si difieren las fechas o fuentes se conserva la primera. No convierte entre monedas ni genera asiento automático. Al desasociar facturas de un borrador, sus datos monetarios se actualizan según la primera asociación restante, o vuelven a ARS si no quedan asociaciones. El valor histórico del comprobante nunca se recalcula con una cotización actual.
