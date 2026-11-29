@@ -11,6 +11,8 @@ from apps.accounting.views import (
     JournalEntryDraftDetailView,
     JournalEntryDraftListView,
     JournalEntryListView,
+    JournalEntryTemplateView,
+    JournalEntryImportView,
     JournalEntryPublishView,
     JournalEntryReverseView,
     TrialBalanceCSVView,
@@ -19,6 +21,8 @@ from apps.accounting.views import (
 
 
 urlpatterns = [
+    path("companies/<uuid:company_id>/journal-entries/template/", JournalEntryTemplateView.as_view(), name="journal-entry-template"),
+    path("companies/<uuid:company_id>/journal-entries/import/", JournalEntryImportView.as_view(), name="journal-entry-import"),
     path(
         "companies/<uuid:company_id>/journal-entries/drafts/",
         JournalEntryDraftListView.as_view(),
