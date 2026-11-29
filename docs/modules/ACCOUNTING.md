@@ -114,6 +114,7 @@ apps/accounting/
 │   ├── test_journal_entry_publication.py
 │   ├── test_journal_entry_reversal.py
 │   ├── test_manual_journal_entries.py
+│   ├── test_report_exports.py
 │   └── test_reports.py
 ├── apps.py
 ├── urls.py
@@ -430,3 +431,20 @@ curl -X POST "$BASE/api/accounting/companies/$COMPANY/journal-entries/import/" \
 La respuesta `201` contiene el mismo detalle que el alta manual: `id`, `number`, `accounting_date`, `description`, `status` (`DRAFT`), `source_type` (`MANUAL`), `currency` (`ARS`) y `lines`, además de los demás campos del detalle. Los errores generales devuelven `400` con `file`; los errores por movimiento usan `{"rows": [{"row": 4, "fields": {"account": ["El código de cuenta no existe en la compañía."]}}]}`. Los errores de cabecera utilizan los campos del alta manual. No se guarda parcialmente una importación inválida.
 
 El borrador puede consultarse en `GET /api/accounting/companies/{company_id}/journal-entries/drafts/{id}/` y publicarse con `POST /api/accounting/companies/{company_id}/journal-entries/{id}/publish/`. La publicación aplica las reglas habituales de balance; hasta entonces el borrador no integra los reportes históricos.
+
+Billing crea automáticamente asientos publicados en ARS al emitir facturas
+positivas, usando las cuentas configuradas en el perfil fiscal y la cotización
+histórica persistida. Los detalles, redondeos, límites y ausencia de asientos
+automáticos para notas de crédito están en [BILLING.md](BILLING.md) y
+[API_FRANKFURTER.md](../API_FRANKFURTER.md). Accounting no consulta Frankfurter
+ni registra monedas distintas de ARS.
+
+## Pruebas
+
+`apps/accounting/tests/` cubre cuentas, asientos manuales, borradores,
+publicación, reversión, importación Excel, reportes y exportaciones CSV,
+incluidos permisos y aislamiento por Company. Para ejecutar el módulo:
+
+```sh
+python manage.py test apps.accounting --settings=config.test_settings --noinput
+```

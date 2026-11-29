@@ -396,3 +396,14 @@ del colaborador.
   `type`.
 - La baja lógica con `is_active` conserva la fila, las membresías y las
   relaciones existentes.
+
+## Pruebas
+
+`apps/company/tests/` cubre creación, consulta, búsqueda, actualización,
+membresías, roles, permisos, aislamiento y compañías activas/inactivas. Las
+pruebas de API utilizan perfiles de usuario locales; no dependen de llamadas
+reales a Supabase Auth. Para ejecutarlas:
+
+```sh
+python manage.py test apps.company --settings=config.test_settings --noinput
+```

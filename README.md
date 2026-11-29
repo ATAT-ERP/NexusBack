@@ -10,7 +10,18 @@
 </p>
 
 Backend de **A.T.A.T. ERP**, construido con Django y Django REST Framework.
-Está organizado como un monolito modular por dominios y utiliza PostgreSQL en Supabase junto con Supabase Auth para autenticación.
+Es un monolito modular por dominios: PostgreSQL persiste los datos, Supabase
+Auth gestiona identidades y Supabase Storage guarda documentos. Billing ofrece
+cotizaciones referenciales de Frankfurter; la emisión de comprobantes no
+depende de ese proveedor.
+
+## Stack y módulos
+
+- Python 3.11+, Django 5.1, Django REST Framework y PostgreSQL.
+- Rangos de dependencias y bibliotecas funcionales: [requirements.txt](requirements.txt).
+- Supabase Auth y Storage para servicios externos.
+- Módulos: Users, Company, Cloud/Files, Deadlines, Billing y Accounting.
+- La API pública está bajo `/api/`, sin prefijo de versión.
 
 ## Configuración
 
@@ -124,12 +135,30 @@ Puede agregar `.CompanyCreateTests` o `.CompanyCreateTests.test_create_individua
 
 ## Documentación
 
+### Instalación y configuración
+
 - [Arquitectura](docs/ARCHITECTURE.md)
-- [Módulo users](docs/modules/USERS.md)
-- [Módulo cloud](docs/modules/CLOUD.md)
-- [Módulo billing](docs/modules/BILLING.md)
-- [Módulo accounting](docs/modules/ACCOUNTING.md)
-- [Módulo deadlines](docs/DEADLINES.md)
+- [Configuración, despliegue y pruebas](#configuración)
+- [Códigos de error](docs/ERROR_CODES.md)
+
+### Integraciones externas
+
+- [Supabase Auth, Storage y PostgreSQL](docs/API_SUPABASE.md)
+- [Frankfurter y cotizaciones](docs/API_FRANKFURTER.md)
+
+### Módulos funcionales
+
+- [Users](docs/modules/USERS.md)
+- [Company y membresías](docs/modules/COMPANY.md)
+- [Cloud y archivos](docs/modules/CLOUD.md)
+- [Deadlines](docs/DEADLINES.md)
+- [Billing](docs/modules/BILLING.md)
+- [Representaciones PDF de Billing](docs/modules/BILLING_REPRESENTATION.md)
+- [Accounting](docs/modules/ACCOUNTING.md)
+
+### Pruebas y mantenimiento
+
+- [Ejecución de pruebas](#pruebas)
 - [Códigos de error](docs/ERROR_CODES.md)
 
 Las convenciones del repositorio y las instrucciones para agentes de desarrollo se encuentran en [`AGENTS.md`](AGENTS.md).

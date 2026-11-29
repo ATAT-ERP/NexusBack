@@ -394,6 +394,8 @@ Los tests de `apps/billing/tests/` documentan los escenarios implementados:
 | `test_invoice_issue.py` | Emisión, snapshots, numeración y rollback, validaciones, filtros, contrato de consulta e inmutabilidad por API. |
 | `test_credit_note.py` | Asociaciones atómicas, receptor, ítems, emisión, saldo disponible, acreditación parcial/total y restricciones. |
 | `test_representation.py` | PDF, reutilización y concurrencia, permisos, descarga, errores, compensación y reintentos con Storage simulado. |
+| `test_exchange_rates.py` | Endpoint referencial, caché y respuestas del proveedor simulado; no realiza consultas reales. |
+| `test_foreign_currency.py`, `test_accounting_integration.py` | Cotización persistida, validación de monedas, conversión a ARS, redondeos y generación transaccional del asiento. |
 
 Esta documentación se contrastó mediante lectura de código y tests; esa revisión
 no implica una ejecución de las pruebas ni una verificación con ARCA o un bucket
@@ -416,7 +418,7 @@ real.
 
 `rate` es una cadena decimal: expresa pesos argentinos por una unidad de la moneda consultada, sin redondear a dos decimales. `date` es la fecha informada por el proveedor, que puede ser anterior al día de consulta. Para ARS, la cotización es `"1"`, la fuente es `INTERNAL` y la fecha es la fecha local configurada en Django.
 
-Las monedas extranjeras se consultan en [Frankfurter v2](https://frankfurter.dev/), sin credenciales. Sus cotizaciones son referenciales, pueden faltar, retrasarse o revisarse y no constituyen automáticamente un tipo de cambio fiscal oficial. Las condiciones de los datos y sus fuentes están en la [licencia de Frankfurter](https://frankfurter.dev/license/). La emisión de comprobantes no depende de este servicio.
+Las monedas extranjeras se consultan en [Frankfurter v2](https://frankfurter.dev/), sin credenciales. Sus cotizaciones son referenciales, pueden faltar, retrasarse o revisarse y no constituyen automáticamente un tipo de cambio fiscal oficial. Las condiciones de los datos y sus fuentes están en la [licencia de Frankfurter](https://frankfurter.dev/license/). La emisión de comprobantes no depende de este servicio. La implementación, caché, controles y contrato del endpoint están en [API_FRANKFURTER.md](../API_FRANKFURTER.md).
 
 Las respuestas válidas se guardan durante 60 minutos en la caché de Django por proveedor y moneda. Con la configuración actual, la caché es local a cada proceso: se comparte entre usuarios de ese proceso, pero no entre workers o instancias. Al vencer se consulta nuevamente; errores y datos inválidos no se guardan. ARS no hace solicitudes externas.
 
@@ -450,7 +452,7 @@ Para crear o editar un borrador en `USD`, `EUR` o `BRL`, enviar los cuatro campo
 
 La cotización es ARS por unidad de moneda extranjera, positiva, con hasta 12 dígitos enteros y 12 decimales. Debe informarse con fecha y origen `MANUAL` o `FRANKFURTER` al seleccionar una moneda extranjera, incluso en borradores. Puede obtenerse del endpoint anterior y enviarse con su fecha y fuente, o ingresarse manualmente. Si el valor recibido excede la precisión admitida debe ajustarse explícitamente antes de enviarlo. Cambiar de moneda extranjera exige enviar una nueva cotización completa; cambiar a ARS restablece automáticamente los valores internos. Los precios de los ítems no se convierten. Para ARS no se aceptan otros valores de cotización, fuente o fecha.
 
-Los ítems, descuentos, impuestos y totales se guardan en la moneda original, con el redondeo habitual de Billing a dos decimales. Una vez emitida, la factura y su cotización quedan congeladas. No se consulta Frankfurter durante la creación, edición ni emisión. Los listados y detalles devuelven los campos nuevos; no existe una exportación o agregado de importes de Billing que mezcle monedas. El PDF identifica la moneda y, para monedas extranjeras, muestra la cotización histórica, fecha y origen. Los PDF previamente almacenados no se regeneran.
+Los ítems, descuentos, impuestos y totales se guardan en la moneda original, con el redondeo habitual de Billing a dos decimales. Una vez emitida, la factura y su cotización quedan congeladas. No se consulta Frankfurter durante la creación, edición ni emisión. Los listados y detalles devuelven los campos nuevos. El listado no calcula totales agregados y no existe una exportación de Billing que mezcle importes de monedas distintas; cada fila conserva su moneda. El PDF identifica la moneda y, para monedas extranjeras, muestra la cotización histórica, fecha y origen. Los PDF previamente almacenados no se regeneran.
 
 Para contabilizar una factura positiva, Billing convierte el total y el IVA a ARS usando la cotización guardada y redondea cada uno a centavos con `ROUND_HALF_UP`; ingresos es la diferencia entre total e IVA. Si un componente positivo se redondea a cero, si la diferencia es incompatible o si el importe supera la capacidad de Accounting, la emisión se rechaza y revierte. Las facturas con total cero no generan asiento. Los informes contables siguen mostrando exclusivamente ARS y no consultan cotizaciones actuales.
 
