@@ -122,11 +122,17 @@ class DeadlineAPITests(APITestCase):
         from types import SimpleNamespace
         from unittest.mock import patch
 
-        identity = SimpleNamespace(id=self.user.id, email=self.user.email)
+        identity = SimpleNamespace(id=self.user.id, email=self.user.email, aud="authenticated", role="authenticated", is_anonymous=False)
         with patch(
             "apps.users.authentication.supabase.auth.get_user",
             return_value=SimpleNamespace(user=identity),
-        ) as get_user:
+        ) as get_user, patch(
+            "apps.users.authentication.supabase.auth.get_claims",
+            return_value={"claims": {
+                "iss": "https://example.invalid/auth/v1", "aud": "authenticated",
+                "role": "authenticated", "is_anonymous": False, "sub": str(self.user.id),
+            }},
+        ):
             response = self.client.get(self.url, HTTP_AUTHORIZATION="Bearer valid-token")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual([item["id"] for item in response.data], [str(self.deadline.id)])

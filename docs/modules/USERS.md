@@ -213,9 +213,109 @@ verdad del catálogo es [docs/ERROR_CODES.md](../ERROR_CODES.md).
 - El cambio autogestionado de contraseña mediante Supabase Auth está implementado.
 - La confirmación de email está desactivada en la configuración actual del proyecto.
 - Refresh todavía no está implementado.
-- Google Auth todavía no está implementado.
+- El Bearer de una sesión OAuth de Supabase utiliza el mismo circuito; la habilitación externa de Google y los clientes están pendientes.
 
 Si Supabase Auth crea la cuenta pero falla la creación de `public.users`, el
 backend responde el error de perfil local. No se revierte la cuenta remota:
 la operación `sign_up` usa una clave publishable o anon y no puede eliminarla
 de forma segura sin añadir privilegios administrativos.
+
+
+## Google mediante Supabase: integración futura
+
+PortalWeb y Android usan el navegador y Supabase Auth para OAuth. Supabase
+recibe el callback de Google y entrega su propia sesión al cliente; NexusBack
+recibe exclusivamente `Authorization: Bearer <access_token>` de Supabase. No
+se envía el token de Google ni el refresh token a NexusBack. El cliente conserva
+y renueva la sesión mediante el SDK de Supabase; NexusBack no expone refresh.
+Recomendamos PKCE y el procesamiento de callback del SDK correspondiente.
+
+La primera solicitud protegida consulta la identidad al servidor Auth configurado,
+y crea el perfil por UUID si falta. Sólo se copia el email; nombre y apellido
+comienzan vacíos y pueden completarse con `PATCH /api/users/me/`. No hay un
+estado obligatorio de registro pendiente. Un email ya usado por otro UUID causa
+403, sin vincular cuentas. El mismo UUID conserva el perfil, sus permisos y
+membresías. No se importan roles ni metadatos personales de OAuth. Un perfil
+nuevo no es administrador y no tiene empresas automáticamente. Un usuario
+inactivo recibe 403. `GET /api/companies/` lista las empresas permitidas;
+los endpoints de empresas y módulos aplican sus permisos habituales. Consultar
+[Company](COMPANY.md) para membresías y roles.
+
+Ejemplo orientativo para Vue con supabase-js (configurar el cliente con URL y
+clave pública del proyecto, y una URL de retorno registrada):
+
+```js
+const { error } = await supabase.auth.signInWithOAuth({
+  provider: 'google',
+  options: { redirectTo: redirectUrl },
+})
+// Tras el callback procesado por el SDK:
+const { data: { session } } = await supabase.auth.getSession()
+const response = await fetch(`${apiUrl}/api/users/me/`, {
+  headers: { Authorization: `Bearer ${session.access_token}` },
+})
+```
+
+Ejemplo orientativo para Android con supabase-kt y Auth configurado para el
+deep link o App Link elegido:
+
+```kotlin
+supabase.auth.signInWith(Google) // abre el navegador
+// En la Activity, también al recibir un nuevo intent:
+supabase.handleDeeplinks(intent)
+// Una vez establecida la sesión por el SDK:
+val accessToken = supabase.auth.currentSessionOrNull()?.accessToken
+// GET /api/users/me/ con Authorization: Bearer <accessToken>
+```
+
+La configuración del SDK, el intent filter y el ciclo de vida deben seguir la
+[guía oficial de Kotlin](https://supabase.com/docs/reference/kotlin/auth-signinwithoauth).
+No iniciar llamadas a la API hasta tener sesión; manejar cancelación, errores y
+renovación. En un 401 renovar mediante Supabase o volver a iniciar sesión; 403
+indica perfil inactivo, conflicto de identidad o falta de permisos. La respuesta
+500 indica un fallo interno; una falla de comunicación con Supabase durante
+la autenticación se presenta actualmente como 401. No registrar tokens.
+
+### Configuración externa pendiente
+
+1. En Google Cloud, crear o reutilizar un proyecto, configurar la pantalla de
+   consentimiento y usuarios de prueba cuando corresponda. Crear credenciales
+   OAuth de aplicación web y registrar la URL de callback que muestra Supabase.
+   Solicitar sólo `openid`, `email` y `profile` según corresponda.
+2. En Supabase, habilitar Google e ingresar Client ID y Client Secret. El secreto
+   queda exclusivamente en la configuración segura de Supabase. Configurar Site
+   URL y URLs de redirección exactas para desarrollo y producción; agregar el
+   deep link o App Link de Android cuando esté definido. Evitar comodines amplios
+   en producción. No hay dominios ni identificadores de aplicación definidos aquí.
+3. Configurar PKCE y callbacks en los clientes y probar el flujo real en cada
+   entorno. No se requiere nueva variable de entorno de NexusBack.
+
+Referencias: [Google en Supabase](https://supabase.com/docs/guides/auth/social-sign-in/auth-google),
+[redirecciones](https://supabase.com/docs/guides/auth/redirect-urls) y
+[JWT de Supabase](https://supabase.com/docs/guides/auth/jwts).
+
+
+### Validación del access token
+
+NexusBack consulta `get_user(token)` al servidor Auth del proyecto configurado.
+Después usa `get_claims(token)` del SDK de Supabase (versión mínima 2.34.1):
+el SDK comprueba el vencimiento y verifica firmas asimétricas contra JWKS del
+proyecto; para tokens simétricos o sin `kid` delega la verificación a
+`get_user`. Esta última ruta puede realizar una segunda consulta a Auth. La
+indisponibilidad de Auth o de las claves necesarias rechaza la solicitud con
+el error de autenticación existente.
+
+Sobre los claims verificados NexusBack exige `iss` igual a la URL configurada
+`SUPABASE_URL` seguida de `/auth/v1`, `aud` y `role` iguales a `authenticated`,
+`is_anonymous` falso y `sub` UUID igual al usuario devuelto por Auth. Además
+comprueba el estado y rol del usuario devuelto. Los datos de autorización
+siguen siendo locales; la metadata del JWT no otorga permisos ni membresías.
+Estos controles se aplican por igual a sesiones obtenidas mediante contraseña
+y Google. No se requiere una clave de firma o variable de entorno adicional.
+
+Las pruebas internas usan claves RSA de prueba y simulan la clave JWKS y la
+respuesta de Auth; verifican realmente la firma asimétrica mediante el SDK.
+Para la ruta simétrica simulan la aceptación o rechazo remoto y no prueban la
+firma del servidor Supabase. El flujo OAuth real, las redirecciones y la
+configuración del proveedor deben verificarse por separado después de configurar
+Google Cloud, Supabase y los clientes.
