@@ -7,6 +7,8 @@ from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APITestCase
 
+from apps.accounting.enums import AccountType
+from apps.accounting.models import Account
 from apps.billing.enums.invoice import (
     DocumentType,
     InvoiceConcept,
@@ -39,6 +41,15 @@ class InvoiceFlowTestCase(APITestCase):
             vat_condition=VATCondition.REGISTERED_RESPONSIBLE,
             gross_income="901-123456-7",
             business_start_date=date(2020, 1, 1),
+            receivable_account=Account.objects.create(
+                company=self.company, code="1", name="Clientes", account_type=AccountType.ASSET
+            ),
+            revenue_account=Account.objects.create(
+                company=self.company, code="2", name="Ventas", account_type=AccountType.REVENUE
+            ),
+            vat_account=Account.objects.create(
+                company=self.company, code="3", name="IVA", account_type=AccountType.LIABILITY
+            ),
         )
         self.point_of_sale = assign_point_of_sale_number(self.fiscal_profile)
         self.user = User.objects.create(id=uuid.uuid4(), email="issue@example.com")

@@ -5,6 +5,7 @@ from django.db import transaction
 from django.db.models import Sum
 from django.utils import timezone
 
+from apps.accounting.services.journal_entry import create_invoice_journal_entry
 from apps.billing.enums.invoice import (
     INVOICE_TYPE_BY_CREDIT_NOTE_TYPE,
     DocumentType,
@@ -52,11 +53,12 @@ def issue_invoice(invoice):
     Emite un comprobante en borrador dentro de una única transacción:
     valida, recalcula, obtiene el correlativo, copia el snapshot del
     emisor, fija número y fecha, guarda los totales finales, genera el
-    detalle de IVA por alícuota y cambia el estado a ISSUED. Si cualquier
+    detalle de IVA por alícuota y cambia el estado a ISSUED. Las facturas
+    positivas se contabilizan en la misma transacción. Si cualquier
     paso falla se revierte todo, incluido el incremento del correlativo.
     La fila de la factura se bloquea para que dos emisiones simultáneas de
     la misma factura no convivan.
-    @version 1.1
+    @version 1.2
     @author Thiago
     """
     with transaction.atomic():
@@ -87,6 +89,18 @@ def issue_invoice(invoice):
             InvoiceTax(invoice=invoice, **detail)
             for detail in calculate_vat_tax_details(item_values)
         )
+
+        if invoice.total > 0:
+            create_invoice_journal_entry(
+                company=company,
+                fiscal_profile=fiscal_profile,
+                invoice_id=invoice.pk,
+                accounting_date=invoice.issue_date,
+                description=f"{invoice.get_invoice_type_display()} {invoice.formatted_number}",
+                total=invoice.total,
+                net=invoice.net_taxed + invoice.net_untaxed + invoice.net_exempt,
+                vat=invoice.vat_amount,
+            )
 
         return invoice
 

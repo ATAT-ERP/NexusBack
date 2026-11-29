@@ -1,11 +1,61 @@
 from django.core.exceptions import ValidationError
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Sum
 from django.utils import timezone
 
-from apps.accounting.enums import EntryStatus
+from apps.accounting.enums import AccountType, Currency, EntryOrigin, EntryStatus
 from apps.accounting.models import Account, JournalEntry, JournalLine
 from apps.company.models import Company
+
+
+@transaction.atomic
+def create_invoice_journal_entry(
+    *, company, fiscal_profile, invoice_id, accounting_date, description, total, net, vat
+):
+    """
+    Registra y publica en ARS los importes de una factura emitida.
+    @version 1.0
+    @author Agustin
+    """
+    required = [
+        ("receivable_account", AccountType.ASSET, total, "debit"),
+        ("revenue_account", AccountType.REVENUE, net, "credit"),
+        ("vat_account", AccountType.LIABILITY, vat, "credit"),
+    ]
+    lines = []
+    for field, account_type, amount, side in required:
+        if not amount:
+            continue
+        account_id = getattr(fiscal_profile, f"{field}_id")
+        account = Account.objects.filter(
+            pk=account_id, company=company, account_type=account_type, is_active=True
+        ).first()
+        if account is None:
+            raise ValidationError(
+                {field: "Configure una cuenta activa del tipo correcto para esta compañía."}
+            )
+        lines.append((account, amount, side))
+
+    try:
+        with transaction.atomic():
+            entry = JournalEntry.objects.create(
+                company=company,
+                accounting_date=accounting_date,
+                description=description,
+                source_type=EntryOrigin.INVOICE,
+                source_id=f"invoice:{invoice_id}",
+                currency=Currency.ARS,
+            )
+    except IntegrityError as error:
+        constraint = getattr(getattr(error.__cause__, "diag", None), "constraint_name", None)
+        if constraint != "unique_journal_entry_source":
+            raise
+        raise ValidationError({"accounting": "Ya existe un asiento para esta factura."}) from error
+    for account, amount, side in lines:
+        JournalLine.objects.create(
+            journal_entry=entry, account=account, description=description, **{side: amount}
+        )
+    return publish_journal_entry(entry.pk)
 
 
 def publish_journal_entry(entry_id):

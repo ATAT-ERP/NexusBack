@@ -6,7 +6,7 @@ from apps.billing.enums import VATCondition
 class FiscalProfile(models.Model):
     """
     Configuración fiscal de facturación asociada de forma única a una Company.
-    @version 1.0
+    @version 1.1
     @author Agustin
     """
 
@@ -20,6 +20,18 @@ class FiscalProfile(models.Model):
     )
     gross_income = models.CharField(max_length=30, blank=True)
     business_start_date = models.DateField(blank=True, null=True)
+    receivable_account = models.ForeignKey(
+        "accounting.Account", on_delete=models.PROTECT, null=True, blank=True,
+        related_name="+",
+    )
+    revenue_account = models.ForeignKey(
+        "accounting.Account", on_delete=models.PROTECT, null=True, blank=True,
+        related_name="+",
+    )
+    vat_account = models.ForeignKey(
+        "accounting.Account", on_delete=models.PROTECT, null=True, blank=True,
+        related_name="+",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

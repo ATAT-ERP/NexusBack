@@ -20,7 +20,7 @@ La pertenencia de los comprobantes se resuelve por
 
 | Modelo / tabla | Campos y relaciones relevantes |
 | --- | --- |
-| `FiscalProfile` / `billing_fiscal_profiles` | OneToOne `company`; `vat_condition` obligatorio; `gross_income` opcional (cadena vacía por defecto), `business_start_date` opcional y nullable; timestamps. |
+| `FiscalProfile` / `billing_fiscal_profiles` | OneToOne `company`; `vat_condition` obligatorio; `gross_income`, `business_start_date` y las cuentas `receivable_account`, `revenue_account`, `vat_account` son opcionales; timestamps. |
 | `PointOfSale` / `billing_points_of_sale` | FK `fiscal_profile`; `number` entero único por perfil; `is_active = true` por defecto; timestamps. `formatted_number` lo representa con un mínimo de cinco dígitos. |
 | `InvoiceSequence` / `billing_invoice_sequences` | FK `point_of_sale`; `invoice_type` admite tipos de factura y NC; `last_number = 0` inicialmente. Única por punto y tipo. No tiene API pública. |
 | `Invoice` / `billing_invoices` | FK `point_of_sale`; `invoice_type`, `status`, `number`, `issue_date`, `concept`, fechas opcionales de servicio y vencimiento, datos del receptor, totales, snapshot del emisor, representación y timestamps. |
@@ -345,9 +345,16 @@ Dependencias comprobadas:
   Véase [USERS.md](USERS.md).
 - **Cloud/Supabase Storage:** almacenamiento y descarga de representaciones,
   independiente de la emisión. Véase [CLOUD.md](CLOUD.md).
-- **Accounting:** no hay imports ni llamadas de Billing a sus services o modelos;
-  emitir una factura o NC no crea, publica ni revierte asientos. El origen
-  `INVOICE` disponible en Accounting no constituye una integración implementada.
+- **Accounting:** al emitir una factura de total positivo se crea y publica en
+  la misma transacción un asiento en ARS, con `source_type=INVOICE` y
+  `source_id=invoice:<id>`. Se debita el total en `receivable_account` y se
+  acreditan el neto en `revenue_account` y, cuando corresponde, el IVA en
+  `vat_account`. Las cuentas se configuran en el perfil fiscal y deben ser
+  activas, de la misma Company y de tipo activo, ingreso y pasivo respectivamente.
+  IVA sólo es obligatorio si su importe es positivo. Si faltan cuentas o falla la
+  publicación, la emisión se revierte. Las facturas de total cero no generan
+  asiento. Las notas de crédito aún no tienen contabilización automática y no
+  modifican el asiento de la factura. No se reprocesan facturas históricas.
 - **ARCA:** no hay integración operativa en el código actual. Los estados
   internos, numeración y PDF no representan autorización fiscal externa.
 
