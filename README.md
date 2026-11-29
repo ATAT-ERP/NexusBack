@@ -127,6 +127,7 @@ Puede agregar `.CompanyCreateTests` o `.CompanyCreateTests.test_create_individua
 - [Arquitectura](docs/ARCHITECTURE.md)
 - [Módulo users](docs/modules/USERS.md)
 - [Módulo cloud](docs/modules/CLOUD.md)
+- [Módulo billing](docs/modules/BILLING.md)
 - [Módulo accounting](docs/modules/ACCOUNTING.md)
 - [Módulo deadlines](docs/DEADLINES.md)
 - [Códigos de error](docs/ERROR_CODES.md)

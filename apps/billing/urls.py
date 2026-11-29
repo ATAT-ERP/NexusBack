@@ -1,5 +1,7 @@
 from django.urls import path
 
+from apps.billing.views.exchange_rate import ExchangeRateView
+
 from apps.billing.views import (
     CreditNoteDetailView,
     CreditNoteInvoiceDetailView,
@@ -24,6 +26,10 @@ from apps.billing.views import (
 
 
 urlpatterns = [
+    path(
+        "exchange-rates/",
+        ExchangeRateView.as_view(),
+        name="exchange-rates"),
     path(
         "companies/<uuid:company_id>/invoices/<int:pk>/representation/",
         InvoiceRepresentationView.as_view(),

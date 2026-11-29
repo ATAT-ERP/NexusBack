@@ -398,3 +398,39 @@ Los tests de `apps/billing/tests/` documentan los escenarios implementados:
 Esta documentación se contrastó mediante lectura de código y tests; esa revisión
 no implica una ejecución de las pruebas ni una verificación con ARCA o un bucket
 real.
+
+# Billing: cotizaciones referenciales
+
+`GET /api/billing/exchange-rates/?currency=USD` requiere el token Bearer de Supabase de un usuario autenticado. Acepta un único parámetro `currency`: `ARS`, `USD`, `EUR` o `BRL` en mayúsculas. No requiere configuración por empresa.
+
+```json
+{
+  "currency": "USD",
+  "target_currency": "ARS",
+  "rate": "1500.250000",
+  "date": "2026-11-27",
+  "source": "FRANKFURTER",
+  "reference": true
+}
+```
+
+`rate` es una cadena decimal: expresa pesos argentinos por una unidad de la moneda consultada, sin redondear a dos decimales. `date` es la fecha informada por el proveedor, que puede ser anterior al día de consulta. Para ARS, la cotización es `"1"`, la fuente es `INTERNAL` y la fecha es la fecha local configurada en Django.
+
+Las monedas extranjeras se consultan en [Frankfurter v2](https://frankfurter.dev/), sin credenciales. Sus cotizaciones son referenciales, pueden faltar, retrasarse o revisarse y no constituyen automáticamente un tipo de cambio fiscal oficial. Las condiciones de los datos y sus fuentes están en la [licencia de Frankfurter](https://frankfurter.dev/license/). La emisión de comprobantes no depende de este servicio.
+
+Las respuestas válidas se guardan durante 60 minutos en la caché de Django por proveedor y moneda. Con la configuración actual, la caché es local a cada proceso: se comparte entre usuarios de ese proceso, pero no entre workers o instancias. Al vencer se consulta nuevamente; errores y datos inválidos no se guardan. ARS no hace solicitudes externas.
+
+Una moneda ausente, no admitida o parámetros adicionales producen HTTP 400; una solicitud sin autenticación se rechaza. Si el proveedor no está disponible, devuelve errores o datos inválidos, se responde HTTP 503 con `{"detail": "La cotización no está disponible temporalmente."}`. No se inventa una cotización alternativa.
+
+Ejemplo de PortalWeb:
+
+```javascript
+const response = await fetch('/api/billing/exchange-rates/?currency=USD', {
+  headers: { Authorization: `Bearer ${accessToken}` },
+});
+if (!response.ok) throw new Error('No se pudo consultar la cotización');
+const exchangeRate = await response.json();
+// exchangeRate.rate es texto decimal; preservar su precisión al utilizarlo.
+```
+
+Cuando Billing admita moneda extranjera, deberá guardar en el comprobante la cotización utilizada para preservar su valor histórico. No se deben recalcular operaciones históricas con cotizaciones actuales.
