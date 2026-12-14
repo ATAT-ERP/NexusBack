@@ -1,5 +1,7 @@
 from django.urls import path
 
+from apps.company.api.tax_lookup import TaxLookupView
+
 from apps.company.api.views import (
     CompanyDetailView,
     CompanyListView,
@@ -10,6 +12,7 @@ from apps.company.api.views import (
 
 
 urlpatterns = [
+    path("tax-lookup/", TaxLookupView.as_view(), name="tax-lookup"),
     path("companies/", CompanyListView.as_view(), name="company-list"),
     path("companies/search/", CompanySearchView.as_view(), name="company-search"),
     path(
