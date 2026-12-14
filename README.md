@@ -145,6 +145,7 @@ Puede agregar `.CompanyCreateTests` o `.CompanyCreateTests.test_create_individua
 
 - [Supabase Auth, Storage y PostgreSQL](docs/API_SUPABASE.md)
 - [Frankfurter y cotizaciones](docs/API_FRANKFURTER.md)
+- [IDFiscal y consulta fiscal](docs/API_IDFISCAL.md)
 
 ### Módulos funcionales
 

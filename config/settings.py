@@ -192,3 +192,7 @@ USE_TZ = True
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+# Consulta fiscal externa opcional.
+IDFISCAL_ENABLED = env_bool("IDFISCAL_ENABLED")
+IDFISCAL_API_KEY = os.getenv("IDFISCAL_API_KEY", "").strip()
