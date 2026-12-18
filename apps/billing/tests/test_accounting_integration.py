@@ -11,7 +11,7 @@ from apps.accounting.services.journal_entry import create_invoice_journal_entry
 from apps.billing.enums.invoice import CreditNoteType, InvoiceStatus
 from apps.billing.enums.tax import TaxTreatment, VATCondition, VATRate
 from apps.billing.models import (
-    CreditNote, CreditNoteInvoice, CreditNoteItem, FiscalProfile, InvoiceSequence,
+    CreditNote, CreditNoteInvoice, CreditNoteItem, FiscalProfile, InvoiceItem, InvoiceSequence,
 )
 from apps.billing.services.numbering import assign_point_of_sale_number
 from apps.billing.tests.test_invoice_issue import InvoiceFlowTestCase
@@ -19,6 +19,58 @@ from apps.company.models import Company, CompanyMember, CompanyRole
 
 
 class InvoiceAccountingTests(InvoiceFlowTestCase):
+    def test_mixed_tax_treatments_are_included_in_revenue(self):
+        """Comprueba los totales y el asiento de una factura mixta. @version 1.0"""
+        invoice = self.make_invoice()
+        for treatment in (TaxTreatment.UNTAXED, TaxTreatment.EXEMPT):
+            InvoiceItem.objects.create(
+                invoice=invoice, description=treatment, quantity=1,
+                unit_price=Decimal("50"), discount=0, tax_treatment=treatment,
+            )
+        response = self.client.post(self.issue_url(invoice))
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        invoice.refresh_from_db()
+        self.assertEqual((invoice.net_taxed, invoice.net_untaxed, invoice.net_exempt, invoice.vat_amount, invoice.total),
+                         (Decimal("200"), Decimal("50"), Decimal("50"), Decimal("42"), Decimal("342")))
+        entry = JournalEntry.objects.get(source_id=f"invoice:{invoice.pk}")
+        self.assertEqual(entry.lines.get(account=self.fiscal_profile.revenue_account).credit, Decimal("300"))
+        self.assertEqual(entry.lines.get(account=self.fiscal_profile.receivable_account).debit, Decimal("342"))
+        self.assertEqual(entry.lines.get(account=self.fiscal_profile.vat_account).credit, Decimal("42"))
+
+    def test_failure_preserves_existing_sequence_and_retry_creates_one_entry(self):
+        """Verifica numeración y unicidad tras un error contable y reintento. @version 1.0"""
+        first = self.make_invoice()
+        self.assertEqual(self.client.post(self.issue_url(first)).status_code, status.HTTP_200_OK)
+        invoice = self.make_invoice()
+        with patch("apps.accounting.services.journal_entry.publish_journal_entry", side_effect=ValidationError("Fallo contable")):
+            self.assertEqual(self.client.post(self.issue_url(invoice)).status_code, status.HTTP_400_BAD_REQUEST)
+        invoice.refresh_from_db()
+        self.assertEqual(invoice.status, InvoiceStatus.DRAFT)
+        self.assertIsNone(invoice.number)
+        self.assertEqual(InvoiceSequence.objects.get().last_number, 1)
+        self.assertFalse(JournalEntry.objects.filter(source_id=f"invoice:{invoice.pk}").exists())
+        self.assertEqual(self.client.post(self.issue_url(invoice)).status_code, status.HTTP_200_OK)
+        invoice.refresh_from_db()
+        self.assertEqual(invoice.number, 2)
+        self.assertEqual(self.client.post(self.issue_url(invoice)).status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(JournalEntry.objects.filter(source_id=f"invoice:{invoice.pk}").count(), 1)
+
+    def test_positive_invoice_without_any_account_is_rejected(self):
+        """Una factura positiva sin configuración no deja datos parciales. @version 1.0"""
+        self.fiscal_profile.receivable_account = None
+        self.fiscal_profile.revenue_account = None
+        self.fiscal_profile.vat_account = None
+        self.fiscal_profile.save()
+        invoice = self.make_invoice()
+        response = self.client.post(self.issue_url(invoice))
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("receivable_account", response.data)
+        invoice.refresh_from_db()
+        self.assertEqual(invoice.status, InvoiceStatus.DRAFT)
+        self.assertIsNone(invoice.number)
+        self.assertFalse(InvoiceSequence.objects.exists())
+        self.assertFalse(JournalEntry.objects.exists())
+
     def test_existing_source_rejects_emission_and_rolls_back(self):
         invoice = self.make_invoice()
         JournalEntry.objects.create(

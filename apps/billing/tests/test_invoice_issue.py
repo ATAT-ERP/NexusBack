@@ -202,6 +202,28 @@ class InvoiceIssueTests(InvoiceFlowTestCase):
 
         self.assert_issue_rejected(invoice, "items")
 
+    def test_invoice_c_taxed_item_without_rate_is_rejected(self):
+        """Documenta la validación general previa a la regla de factura C. @version 1.0"""
+        self.fiscal_profile.vat_condition = VATCondition.MONOTAX
+        self.fiscal_profile.save(update_fields=["vat_condition"])
+        invoice = self.make_invoice(invoice_type=InvoiceType.INVOICE_C)
+        invoice.items.update(vat_rate=None)
+
+        response = self.client.post(self.issue_url(invoice))
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("vat_rate", response.data)
+        self.assert_not_issued(invoice)
+
+    def test_invoice_c_taxed_item_with_zero_rate_is_rejected(self):
+        """Documenta que la prohibición de gravados incluye alícuota cero. @version 1.0"""
+        self.fiscal_profile.vat_condition = VATCondition.MONOTAX
+        self.fiscal_profile.save(update_fields=["vat_condition"])
+        invoice = self.make_invoice(invoice_type=InvoiceType.INVOICE_C)
+        invoice.items.update(vat_rate=VATRate.ZERO)
+
+        self.assert_issue_rejected(invoice, "items")
+
     def test_invoice_c_without_discriminated_vat_is_issued(self):
         self.fiscal_profile.vat_condition = VATCondition.MONOTAX
         self.fiscal_profile.save()
