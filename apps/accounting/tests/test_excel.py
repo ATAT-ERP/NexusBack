@@ -30,6 +30,54 @@ class ExcelJournalEntryTests(ManualJournalEntryTests):
         """Envía el archivo y la cabecera manual. @version 1.0"""
         return self.client.post(self.entries_url + "import/", {"file": file, "accounting_date": "2026-11-02", "description": "Aporte"}, format="multipart")
 
+    def test_preview_template_and_save_only_when_requested(self):
+        """Previsualiza la plantilla sin persistir y guarda un solo borrador. @version 1.0"""
+        template = self.client.get(self.entries_url + "template/")
+        book = load_workbook(BytesIO(template.content))
+        sheet = book["Movimientos"]
+        for index, values in enumerate(((self.cash.code, "Caja", 100.25, None), (self.capital.code, "Capital", None, 100.25)), 2):
+            for column, value in enumerate(values, 1):
+                sheet.cell(index, column, value)
+        output = BytesIO()
+        book.save(output)
+        response = self.client.post(self.entries_url + "import/preview/", {"file": SimpleUploadedFile("plantilla.xlsx", output.getvalue())}, format="multipart")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["lines"], [
+            {"account": self.cash.pk, "description": "Caja", "debit": "100.25", "credit": "0.00"},
+            {"account": self.capital.pk, "description": "Capital", "debit": "0.00", "credit": "100.25"},
+        ])
+        self.assertFalse(JournalEntry.objects.exists())
+        self.assertFalse(JournalLine.objects.exists())
+        saved = self.client.post(self.entries_url, {"accounting_date": "2026-11-02", "description": "Aporte", "lines": response.data["lines"]}, format="json")
+        self.assertEqual(saved.status_code, 201, saved.data)
+        self.assertEqual(JournalEntry.objects.count(), 1)
+        self.assertEqual(JournalLine.objects.count(), 2)
+        self.assertEqual(self.client.post(self.entries_url + str(saved.data["id"]) + "/publish/").status_code, 200)
+
+    def test_preview_unbalanced_and_invalid_accounts(self):
+        """Acepta desbalance y rechaza cuentas inválidas por fila sin persistir. @version 1.0"""
+        url = self.entries_url + "import/preview/"
+        response = self.client.post(url, {"file": self.workbook_file(rows=[(self.cash.code, "Caja", 10, None)])}, format="multipart")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.capital.is_active = False
+        self.capital.save()
+        self.foreign.code = "solo-ajena"
+        self.foreign.save()
+        rows = [("inexistente", "x", 1, None), (self.capital.code, "x", 1, None), ("solo-ajena", "x", 1, None)]
+        response = self.client.post(url, {"file": self.workbook_file(rows=rows)}, format="multipart")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual([str(row["row"]) for row in response.data["rows"]], ["2", "3", "4"])
+        self.assertTrue(all("account" in row["fields"] for row in response.data["rows"]))
+        self.assertFalse(JournalEntry.objects.exists())
+        self.assertFalse(JournalLine.objects.exists())
+
+    def test_preview_requires_authentication_and_company_membership(self):
+        """Exige autenticación y acceso a la compañía. @version 1.0"""
+        url = self.entries_url + "import/preview/"
+        self.assertEqual(APIClient().post(url, {}, format="multipart").status_code, 401)
+        foreign_url = f"/api/accounting/companies/{self.other_company.pk}/journal-entries/import/preview/"
+        self.assertEqual(self.client.post(foreign_url, {"file": self.workbook_file()}, format="multipart").status_code, 403)
+
     def test_template_and_access(self):
         """Incluye sólo cuentas activas propias y conserva códigos textuales. @version 1.0"""
         self.cash.code = "001.01"

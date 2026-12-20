@@ -633,6 +633,17 @@ class JournalEntryTemplateView(CompanyAccessMixin, generics.GenericAPIView):
         return response
 
 
+class JournalEntryImportPreviewView(CompanyAccessMixin, generics.GenericAPIView):
+    """Valida movimientos Excel sin crear registros. @version 1.0"""
+
+    parser_classes = (MultiPartParser, FormParser)
+
+    def post(self, request, *args, **kwargs):
+        """Devuelve movimientos normalizados para la compañía autorizada. @version 1.0"""
+        lines = read_lines(request.FILES.get("file"), self.get_company())
+        return Response({"lines": lines})
+
+
 class JournalEntryImportView(CompanyAccessMixin, generics.GenericAPIView):
     """Importa movimientos de Excel como un borrador manual. @version 1.0"""
 
