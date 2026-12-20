@@ -153,7 +153,7 @@ def sync_user_profile(auth_user):
     """
     try:
         user, _ = User.objects.get_or_create(
-            id=auth_user.id,
+            id=uuid.UUID(str(auth_user.id)),
             defaults={"email": auth_user.email},
         )
     except IntegrityError:
