@@ -4,7 +4,6 @@ from apps.company.models import (
     Company,
     CompanyMember,
     CompanyRole,
-    is_valid_tax_id,
     normalize_tax_id,
 )
 
@@ -61,8 +60,8 @@ class CompanySerializer(serializers.ModelSerializer):
         return super().to_internal_value(data)
 
     def validate_tax_id(self, value):
-        if value and not is_valid_tax_id(value):
-            raise serializers.ValidationError("El CUIT informado no es válido.")
+        if value and (len(value) != 11 or not value.isascii() or not value.isdigit()):
+            raise serializers.ValidationError("El CUIT debe tener 11 dígitos.")
         return value
 
 
