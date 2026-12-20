@@ -111,6 +111,7 @@ INSTALLED_APPS = [
     "apps.billing.apps.BillingConfig",
     "apps.accounting.apps.AccountingConfig",
     "apps.deadlines.apps.DeadlinesConfig",
+    "apps.dashboard",
 ]
 
 REST_FRAMEWORK = {
