@@ -1,31 +1,49 @@
 import logging
+import hashlib
+import secrets
+from datetime import timedelta
 
 import httpx
 
 from django.db import DatabaseError
 from django.db.models import Q
 from django.http import Http404
+from django.conf import settings
+from django.utils import timezone
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
+from rest_framework.exceptions import AuthenticationFailed, NotFound, PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from supabase_auth.errors import AuthApiError
+from supabase_auth.errors import AuthApiError, AuthError
+from supabase import create_client
 
 from apps.users import authentication
 from apps.users.authentication import SupabaseBearerAuthentication
 from apps.users.api.serializers import (
     ChangePasswordSerializer,
     LoginSerializer,
+    GoogleLoginSerializer,
     RegisterSerializer,
     SystemAdminSerializer,
     UserSerializer,
 )
-from apps.users.models import User
+from apps.users.models import GoogleLoginNonce, User
 
 
 logger = logging.getLogger(__name__)
+
+
+def _session_tokens(auth_user, session):
+    """Construye el contrato común de sesión de Supabase. @version 1.0"""
+    if not auth_user or not session or not all(
+        (session.access_token, session.refresh_token, session.token_type)
+    ) or session.expires_in is None:
+        raise ValueError("Supabase Auth did not return a valid session.")
+    return {"id": str(auth_user.id), "access_token": session.access_token,
+            "refresh_token": session.refresh_token, "expires_in": session.expires_in,
+            "token_type": session.token_type}
 
 
 def _auth_error(error, code, message, http_status, operation):
@@ -490,12 +508,75 @@ class ChangePasswordView(APIView):
         )
 
 
+class GoogleNonceView(APIView):
+    """Emite un nonce de un solo uso para el inicio de sesión con Google."""
+
+    def post(self, request):
+        """Genera un nonce aleatorio que vence en cinco minutos. @version 1.0"""
+        nonce = secrets.token_urlsafe(32)
+        now = timezone.now()
+        GoogleLoginNonce.objects.filter(expires_at__lte=now).delete()
+        GoogleLoginNonce.objects.create(
+            digest=hashlib.sha256(nonce.encode()).hexdigest(),
+            expires_at=now + timedelta(minutes=5),
+        )
+        response = Response({"nonce": nonce, "expires_in": 300})
+        response["Cache-Control"] = "no-store"
+        return response
+
+
+class GoogleLoginView(APIView):
+    """Intercambia una credencial de Google por una sesión Supabase."""
+
+    def post(self, request):
+        """Consume el nonce y valida la sesión y el perfil local. @version 1.0"""
+        serializer = GoogleLoginSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response({"code": "NEX-USR-003", "message": "Los datos enviados no son válidos.",
+                             "errors": serializer.errors}, status=status.HTTP_400_BAD_REQUEST)
+
+        nonce = serializer.validated_data["nonce"]
+        digest = hashlib.sha256(nonce.encode()).hexdigest()
+        deleted, _ = GoogleLoginNonce.objects.filter(
+            digest=digest, expires_at__gt=timezone.now()
+        ).delete()
+        if not deleted:
+            return Response({"code": "NEX-USR-010", "message": "No fue posible autenticar la solicitud."},
+                            status=status.HTTP_401_UNAUTHORIZED)
+
+        try:
+            client = create_client(settings.SUPABASE_URL, settings.SUPABASE_KEY)
+            result = client.auth.sign_in_with_id_token({
+                "provider": "google", "token": serializer.validated_data["id_token"], "nonce": nonce,
+            })
+            session = result.session
+            tokens = _session_tokens(result.user, session)
+        except AuthApiError as error:
+            if error.status == 429:
+                return Response({"code": "NEX-USR-007", "message": "Se alcanzó temporalmente el límite de solicitudes. Intente nuevamente más tarde."}, status=429)
+            if 400 <= error.status < 500:
+                return Response({"code": "NEX-USR-010", "message": "No fue posible autenticar la solicitud."}, status=401)
+            return Response({"code": "NEX-USR-009", "message": "No fue posible iniciar sesión."}, status=502)
+        except (AuthError, httpx.RequestError, ValueError):
+            return Response({"code": "NEX-USR-009", "message": "No fue posible iniciar sesión."}, status=502)
+
+        try:
+            user = SupabaseBearerAuthentication().authenticate_token(session.access_token)
+        except AuthenticationFailed as error:
+            return Response(error.detail, status=status.HTTP_401_UNAUTHORIZED)
+        if str(user.id) != str(result.user.id):
+            return Response({"code": "NEX-USR-010", "message": "No fue posible autenticar la solicitud."}, status=401)
+        response = Response(tokens)
+        response["Cache-Control"] = "no-store"
+        return response
+
+
 class LoginView(APIView):
     def post(self, request):
         """
         Inicia sesión y devuelve la sesión válida del usuario.
 
-        @version 1.1
+        @version 1.2
         @param request Solicitud con email y contraseña.
         @author Agustin
         """
@@ -514,20 +595,7 @@ class LoginView(APIView):
             result = authentication.login(**serializer.validated_data)
             auth_user = result.user
             session = result.session
-            if not auth_user or not session:
-                raise ValueError("Supabase Auth did not return a valid session.")
-            if not all(
-                (session.access_token, session.refresh_token, session.token_type)
-            ) or session.expires_in is None:
-                raise ValueError("Supabase Auth did not return a valid session.")
-            user_id = auth_user.id
-            tokens = {
-                "id": str(user_id),
-                "access_token": session.access_token,
-                "refresh_token": session.refresh_token,
-                "expires_in": session.expires_in,
-                "token_type": session.token_type,
-            }
+            tokens = _session_tokens(auth_user, session)
         except Exception as error:
             if isinstance(error, AuthApiError):
                 if error.status == 429:

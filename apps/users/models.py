@@ -24,3 +24,10 @@ class User(models.Model):
     @property
     def is_authenticated(self):
         return True
+
+
+class GoogleLoginNonce(models.Model):
+    """Nonce pendiente de un intento de autenticación de Google."""
+
+    digest = models.CharField(max_length=64, primary_key=True)
+    expires_at = models.DateTimeField(db_index=True)

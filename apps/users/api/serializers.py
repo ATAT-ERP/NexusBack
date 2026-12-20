@@ -59,6 +59,13 @@ class LoginSerializer(serializers.Serializer):
     password = serializers.CharField(write_only=True)
 
 
+class GoogleLoginSerializer(serializers.Serializer):
+    """Valida la credencial de Google y el nonce original del intento."""
+
+    id_token = serializers.CharField(write_only=True, trim_whitespace=False, max_length=16384)
+    nonce = serializers.CharField(write_only=True, trim_whitespace=False, min_length=43, max_length=43)
+
+
 class ChangePasswordSerializer(serializers.Serializer):
     """
     Valida los datos necesarios para cambiar la contraseña propia.
