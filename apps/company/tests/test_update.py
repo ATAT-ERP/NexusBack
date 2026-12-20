@@ -42,6 +42,24 @@ class CompanyUpdateTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data["tax_id"], VALID_TAX_ID)
 
+    def test_patch_accepts_new_tax_id_with_eleven_digits(self):
+        response = self.client.patch(
+            f"/api/companies/{self.company.id}/",
+            {"tax_id": "20-12345678-9"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["tax_id"], "20123456789")
+
+    def test_patch_rejects_non_numeric_tax_id(self):
+        response = self.client.patch(
+            f"/api/companies/{self.company.id}/",
+            {"tax_id": "2012345678x"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("tax_id", response.data["errors"])
+
     def test_patch_rejects_a_tax_id_from_another_company(self):
         response = self.client.patch(
             f"/api/companies/{self.company.id}/",

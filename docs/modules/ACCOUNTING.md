@@ -419,6 +419,8 @@ funcionales.
 
 Los miembros autenticados de la compañía pueden descargar `GET /api/accounting/companies/{company_id}/journal-entries/template/` e importar con `POST /api/accounting/companies/{company_id}/journal-entries/import/`. Ambos requieren bearer token y pertenencia a la compañía.
 
+`POST /api/accounting/companies/{company_id}/journal-entries/import/preview/` recibe únicamente `file` multipart y aplica el mismo lector y validaciones que la importación. Responde `200` con `{"lines": [{"account": 1, "description": "Caja", "debit": "100.00", "credit": "0.00"}]}`: los importes son cadenas decimales y `account` es el identificador de la cuenta de la compañía. Admite movimientos desbalanceados y no crea registros. Los errores son iguales a los de archivo y filas de la importación. El endpoint de importación existente sigue creando un borrador.
+
 La plantilla contiene `Movimientos` con las columnas exactas `Código de cuenta`, `Descripción`, `Debe`, `Haber`, y `Plan de cuentas`, informativa, con las cuentas activas al descargar. Los códigos deben ingresarse como texto; los importes son ARS con hasta dos decimales. Cada línea requiere descripción y un único importe positivo; una celda de importe vacía equivale a cero. Se ignoran filas vacías. No se aceptan fórmulas, macros ni columnas adicionales. Máximos: 5 MB de archivo, 30 MB descomprimidos y 5000 filas de movimientos.
 
 ```bash

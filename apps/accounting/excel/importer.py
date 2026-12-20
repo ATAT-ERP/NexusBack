@@ -16,7 +16,7 @@ MAX_ROWS = 5000
 def read_lines(uploaded, company):
     """
     Lee y valida los movimientos del archivo de la compañía.
-    @version 1.0
+    @version 1.1
     @author Agustin
     """
     if not uploaded or not uploaded.name.lower().endswith(".xlsx") or not uploaded.size or uploaded.size > MAX_FILE_SIZE:
@@ -65,7 +65,7 @@ def read_lines(uploaded, company):
             if fields:
                 errors.append({"row": number, "fields": fields})
             else:
-                lines.append({"account": account.pk, "description": description, "debit": debit if debit is not None else 0, "credit": credit if credit is not None else 0})
+                lines.append({"account": account.pk, "description": line.validated_data["description"], "debit": str(d), "credit": str(c)})
         workbook.close()
     except (BadZipFile, OSError, ValueError, KeyError, EOFError, TypeError, ParseError) as error:
         raise serializers.ValidationError({"file": "El archivo Excel es inválido o incompatible."}) from error

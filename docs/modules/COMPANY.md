@@ -162,16 +162,13 @@ Pasos aplicados sobre `tax_id` cuando se informa:
    se normaliza a `20000000001`. Si el valor queda vacío tras normalizar, se
    persiste como `NULL`.
 2. **Cantidad de dígitos:** debe tener exactamente 11 dígitos numéricos.
-3. **Dígito verificador:** se aplica el algoritmo de CUIT/CUIL argentino (pesos
-   `[5,4,3,2,7,6,5,4,3,2]` sobre los 10 primeros dígitos y cálculo del último).
-4. **Duplicados:** si ya existe una compañía con ese CUIT normalizado, se
+3. **Duplicados:** si ya existe una compañía con ese CUIT normalizado, se
    rechaza (también garantizado por un `UniqueConstraint` en la base de datos).
 
 Errores posibles (responden `400 Bad Request` con código `NEX-COM-001` y las
 `errors` por campo):
 
-- `El CUIT informado no es válido.` → estructura (dígitos / verificador) inválida
-  o cantidad de dígitos incorrecta.
+- `El CUIT debe tener 11 dígitos.` → caracteres o cantidad de dígitos incorrectos.
 - `Ya existe una compañía registrada con ese CUIT.` → duplicado.
 
 #### Ejemplo

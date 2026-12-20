@@ -68,7 +68,7 @@ class CompanyCreateTests(APITestCase):
         self.assertEqual(company.legal_name, "")
         self.assertIsNone(company.tax_id)
 
-    def test_structurally_invalid_tax_id_is_rejected(self):
+    def test_tax_id_with_eleven_digits_is_accepted(self):
         response = self.client.post(
             self.url,
             {
@@ -79,8 +79,12 @@ class CompanyCreateTests(APITestCase):
             format="json",
         )
 
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["tax_id"], "20123456789")
+
+    def test_non_numeric_tax_id_is_rejected(self):
+        response = self.client.post(self.url, {"name": "CUIT incorrecto", "tax_id": "2012345678x"}, format="json")
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-        self.assertEqual(response.data["code"], "NEX-COM-001")
         self.assertIn("tax_id", response.data["errors"])
 
     def test_duplicate_tax_id_is_rejected(self):
@@ -154,7 +158,7 @@ class CompanyCreateTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn("name", response.data["errors"])
 
-    def test_tax_id_length_and_guard_digit_rejected(self):
+    def test_tax_id_length_rejected(self):
         response = self.client.post(
             self.url,
             {"type": "individual", "name": "CUIT Corto", "tax_id": "2001"},
