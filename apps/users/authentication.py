@@ -26,13 +26,18 @@ class SupabaseBearerAuthentication(BaseAuthentication):
         """
         Valida un Bearer presente y devuelve el perfil local activo del usuario.
 
-        @version 1.4
+        @version 1.5
         @param request: Solicitud HTTP autenticada mediante Bearer.
         @author Agustin
         """
         token = self._get_bearer_token(request)
         if token is None:
             return None
+
+        return self.authenticate_token(token), token
+
+    def authenticate_token(self, token):
+        """Valida un token Supabase y devuelve su perfil local activo. @version 1.0"""
 
         try:
             response = supabase.auth.get_user(token)
@@ -79,7 +84,7 @@ class SupabaseBearerAuthentication(BaseAuthentication):
                 }
             )
 
-        return user, token
+        return user
 
     def authenticate_header(self, request):
         """
@@ -148,7 +153,7 @@ def sync_user_profile(auth_user):
     """
     try:
         user, _ = User.objects.get_or_create(
-            id=auth_user.id,
+            id=uuid.UUID(str(auth_user.id)),
             defaults={"email": auth_user.email},
         )
     except IntegrityError:

@@ -43,6 +43,8 @@ administrativos automáticamente.
 | --- | --- | --- |
 | `POST /api/users/register/` | Registro tradicional con email y contraseña; crea perfil local desde la identidad devuelta por Auth. | Público |
 | `POST /api/users/login/` | Login con email y contraseña; sincroniza si falta el perfil local. | Público |
+| `POST /api/users/login/google/nonce/` | Emite un nonce para un intento Google. | Público |
+| `POST /api/users/login/google/` | Intercambia ID token Google y nonce por sesión Supabase. | Público |
 | `POST /api/users/logout/` | Cierra en Supabase la sesión local representada por el access token. | Bearer |
 | `POST /api/users/password/change/` | Verifica contraseña actual y cambia la contraseña en Auth. | Bearer |
 | Otros endpoints protegidos de `users` y los demás módulos | Aceptan access token vigente. | Bearer |
@@ -90,81 +92,60 @@ al SDK/Auth como se describió; NexusBack no vuelve a implementarlas. Luego
 sincroniza el perfil y exige `User.is_active`. Roles de autorización de negocio,
 permisos administrativos y membership son controles locales posteriores.
 
-### Google OAuth: compatible en backend, pendiente de habilitación
+### Inicio de sesión con Google
 
-El backend acepta sesiones OAuth de Supabase siempre que produzcan un access
-token de usuario con los mismos claims admitidos. No autentica directamente
-contra Google y no recibe el token de Google ni el refresh token en endpoints de
-negocio. La documentación del repositorio marca la configuración de Google y
-la integración de PortalWeb y Android como pendientes. El código no permite
-verificar el estado del panel de Supabase o Google Cloud; la activación efectiva
-debe confirmarse allí antes de presentar el flujo como operativo.
+El cliente solicita `POST /api/users/login/google/nonce/` (cuerpo vacío). La
+respuesta es `{"nonce":"<valor>","expires_in":300}`. Conserva el valor original
+sólo durante el intento y calcula su SHA-256 sobre UTF-8 en hexadecimal minúsculo.
+PortalWeb pasa el hash a `google.accounts.id.initialize({client_id, nonce})`;
+Android usa Credential Manager con `GetGoogleIdOption.Builder().setServerClientId(webClientId).setNonce(hash)`.
+Google devuelve un ID token que incluye el hash. El cliente envía por HTTPS:
 
-Flujo previsto:
-
-1. PortalWeb o Android inicia el flujo OAuth con Supabase.
-2. Google autentica al usuario y redirige al callback de Supabase.
-3. Supabase valida el proveedor y genera su propia sesión.
-4. El cliente obtiene el access token de Supabase y conserva/renueva la sesión
-   con el SDK correspondiente.
-5. El cliente llama a NexusBack con el access token Bearer.
-6. NexusBack valida el token, crea o recupera el perfil local por UUID y aplica
-   permisos locales y membresías.
-
-Configuración externa que deberá verificarse al habilitarlo:
-
-1. En Google Cloud, crear el proyecto de OAuth, definir audience/scopes y
-   preparar la pantalla de consentimiento. Crear credenciales de cliente Web y,
-   para el método nativo de Android elegido, registrar también el package name
-   y fingerprints SHA-1 de firma pertinentes.
-2. En Supabase Dashboard, configurar el proveedor Google con Client ID y
-   Client Secret; ambos se administran en el proveedor, y el secreto no va al
-   cliente ni a este repositorio.
-3. Registrar como redirect URI de Google el callback que muestra el proveedor
-   Google de Supabase (por ejemplo, la ruta Auth del proyecto; usar el valor
-   exacto del dashboard, no copiar un placeholder).
-4. Configurar Site URL y una lista precisa de redirect URLs para PortalWeb y el
-   esquema App Link/deep link de Android. El cliente debe pedir únicamente
-   destinos registrados.
-5. Usar el flujo PKCE del SDK. En web, el SDK administra el verificador y el
-   callback debe completar el intercambio de código conforme al modo de
-   sesión de PortalWeb. En Android, registrar y validar el deep link/App Link
-   y permitir que el SDK maneje el callback.
-
-Ejemplo orientativo para JavaScript; requiere proveedor habilitado y URL ya
-permitida en Supabase:
-
-```javascript
-const supabase = createClient(supabaseUrl, supabasePublicKey, {
-  auth: { flowType: 'pkce' },
-});
-
-const { data, error } = await supabase.auth.signInWithOAuth({
-  provider: 'google',
-  options: {
-    redirectTo: `${window.location.origin}/auth/callback`,
-  },
-});
-if (error) throw error;
+```json
+{"id_token":"<google_id_token>","nonce":"<nonce_original>"}
 ```
 
-Ejemplo orientativo para Android con `supabase-kt`; la ruta concreta de
-obtención de la sesión y manejo de deep links depende de la configuración de la
-versión del SDK elegida por la aplicación:
+a `POST /api/users/login/google/`. Supabase verifica firma, audiencia, expiración
+y la correspondencia del nonce con el hash del ID token. NexusBack consume el
+nonce antes de contactar a Supabase, incluso si falla el intento; para reintentar
+se necesita un nonce y un ID token nuevos. PostgreSQL guarda sólo el hash y lo
+consume atómicamente, con vencimiento a los cinco minutos. Los nonces vencidos
+se eliminan al emitir otro. No registrar credenciales ni nonce en clientes o proxies.
+La respuesta `200` es idéntica al login tradicional:
 
-```kotlin
-// Iniciar OAuth con el proveedor ya habilitado en Supabase.
-supabase.auth.signInWith(Google)
-
-// Tras completar el callback, usar el access token de la sesión Supabase:
-// GET https://<api>/api/users/me/
-// Authorization: Bearer <supabase_access_token>
+```json
+{"id":"<uuid>","access_token":"<supabase_access_token>","refresh_token":"<supabase_refresh_token>","expires_in":3600,"token_type":"bearer"}
 ```
 
-El Client Secret de Google, `SUPABASE_SECRET_KEY` y cualquier clave secreta o
-service role key son exclusivos de servidor/configuración externa. Sólo la
-clave publicable/anon puede distribuirse en clientes públicos. La
-compatibilidad del backend no constituye prueba de una autenticación OAuth real.
+NexusBack valida el access token de Supabase y el perfil local existente, o crea
+el perfil mínimo conforme a la política vigente. Un conflicto de email con otro
+UUID no vincula cuentas; perfiles inactivos se rechazan. La vinculación de
+identidades es responsabilidad de Supabase Auth y su configuración, no de la
+coincidencia de email en NexusBack. Los permisos y membresías siguen siendo
+locales. No se devuelve ningún token del proveedor Google.
+
+Errores: `400 NEX-USR-003` por entrada inválida; `401 NEX-USR-010` por nonce
+ausente del almacén, vencido, usado o credencial rechazada; `403 NEX-USR-001/002`
+por conflicto o perfil inactivo; `429 NEX-USR-007` por límite de Supabase;
+`502 NEX-USR-009` por fallo del intercambio; `NEX-USR-012` ante error de base
+al validar el perfil. Si falta un campo, la validación responde `400`. El token
+Supabase se valida mediante el mismo mecanismo Bearer que las demás rutas.
+
+Antes de habilitar el flujo, verificar en Google Cloud la pantalla de
+consentimiento y crear credenciales OAuth Web y Android (package y huellas
+SHA-1 de cada firma, incluidas pruebas y producción). Android solicita el
+ID token usando el **Web client ID** como server client ID. Configurar en el
+proveedor Google de Supabase los IDs OAuth autorizados según los clientes
+utilizados, el secret Web y mantener activa la verificación de nonce; confirmar
+que el `aud` real de cada ID token esté entre los IDs autorizados. Para flujos
+con redirección también registrar el callback exacto indicado por Supabase.
+Los IDs reales, configuración del proveedor y estado de vinculación no son
+visibles en este repositorio y deben verificarse externamente. No se requieren
+variables nuevas en NexusBack. Los secretos permanecen en servidor/Supabase.
+No se solicitan permisos de Google Calendar.
+
+La integración de PortalWeb y Android y una prueba real con Google y Supabase
+quedan pendientes. Referencia: [Google Sign-In en Supabase](https://supabase.com/docs/guides/auth/social-sign-in/auth-google).
 
 ## Supabase Storage
 

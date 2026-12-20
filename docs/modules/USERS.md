@@ -106,6 +106,8 @@ GET    /api/users/me/
 PATCH  /api/users/me/
 POST   /api/users/register/
 POST   /api/users/login/
+POST   /api/users/login/google/nonce/
+POST   /api/users/login/google/
 POST   /api/users/logout/
 POST   /api/users/password/change/
 
@@ -225,14 +227,20 @@ la operación `sign_up` usa una clave publishable o anon y no puede eliminarla
 de forma segura sin añadir privilegios administrativos.
 
 
-## Google OAuth
+## Inicio de sesión con Google
 
-NexusBack es compatible con access tokens de Supabase Auth obtenidos mediante
-OAuth y aplica el mismo flujo de validación y permisos locales que para email y
-contraseña. El proveedor Google, las redirecciones y la integración de PortalWeb
-y Android no se pueden verificar desde este repositorio y permanecen pendientes
-de confirmación externa. La guía de configuración, flujo PKCE, ejemplos,
-validación de JWT y pruebas está en [API_SUPABASE.md](../API_SUPABASE.md).
+`POST /api/users/login/google/nonce/` emite `{"nonce":"<valor>","expires_in":300}`.
+El cliente envía el hash SHA-256 hexadecimal del nonce a Google y luego llama
+`POST /api/users/login/google/` con `{"id_token":"<credencial Google>","nonce":"<original>"}`.
+El nonce vence en cinco minutos y se consume una vez incluso si el intercambio
+falla. La respuesta exitosa contiene `id`, `access_token`, `refresh_token`,
+`expires_in` y `token_type`, igual que el login tradicional. La sesión y el
+perfil se verifican con las mismas reglas Bearer y permisos locales.
+
+`400` indica entrada inválida; `401`, nonce inválido o credencial rechazada;
+`403`, perfil inactivo o conflicto de identidad; `429`, límite de Supabase;
+`502`, error del intercambio. La configuración externa, ejemplos y flujo para
+PortalWeb y Android están en [API_SUPABASE.md](../API_SUPABASE.md).
 
 ## Pruebas
 
